@@ -72,6 +72,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
         boolean[][] cliffUpslopeAmendment = new boolean[18][18];
         boolean[][] cliffPaneAmendment = new boolean[18][18];
         boolean[][] cliffPaneAmendmentShort = new boolean[18][18];
+        boolean[][] cliffPaneAmendmentTall = new boolean[18][18];
         boolean[][] caveLipEdge = new boolean[18][18];
         boolean[][][] overhangDiscontinuityDirections = new boolean[18][18][4];
 
@@ -94,8 +95,9 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 if (overhangDepth[i+1][j+1] > 0 && overhangDepth[i+1][j+1] < 4 && (max - blockY < 3)) continue;
                 // Add to the potential amendment placement area if we are just on the border
                 if ((max - min) == 2 && !(max > maxAdjacent)) cliffAmendmentPlacement[i + 1][j + 1] = true;
-                if (centerHeight - min == 2) cliffUpslopeAmendment[i + 1][j + 1] = true;
+                if (centerHeight - min == 2 && centerHeight == max) cliffUpslopeAmendment[i + 1][j + 1] = true;
                 if (max - min == 3) cliffPaneAmendment[i + 1][j + 1] = true;
+                if ((Math.abs(northHeight - southHeight) == 4 || Math.abs(eastHeight - westHeight) == 4) && maxAdjacent - centerHeight == 2 && config.test) cliffPaneAmendmentTall[i + 1][j + 1] = true;
                 if (max - min == 3 && centerHeight - min == 1) cliffPaneAmendmentShort[i + 1][j + 1] = true;
                 // Use the height difference we need to check to ensure this is a cliff (max - min >= 3) or a one-block spire (max > maxAdjacent)
                 if ((max - min) < 3 && !(max > maxAdjacent && (max - min) == 2)) continue;
@@ -176,6 +178,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
 
         // Process the placement arrays
         // We iterate once per check rather than once overall to ensure one pass is finished before the next
+        //
         // Remove any cliff areas that are single columns with either no cliffs surrounding them, OR a significant drop with few nearby columns
         // The second set are functionally equivalent to single columns with no communicating cliffs nearby
         for (int i = 1; i < 17; i++)
@@ -248,7 +251,18 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         cliffPlacement[i][j] = false;
                     }
                 }
-        // Remove long, single-column thick "panes" of cliff columns with two block drops that have no contiguous panes up- or down- slope
+        // Remove long, single-column thick "panes" of cliff columns with four block (2 + 2) drops that have no contiguous panes up- or down- slope
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (cliffPaneAmendmentTall[i][j]) {
+                    boolean pane = false;
+                    // The pane-detection checks for one or two parallel offset single-width pane columns that are tall, then checks to make sure there's no cliff columns of any type in the perpendicular direction
+                    if ((cliffPaneAmendmentTall[i-1][j]) && (cliffPaneAmendmentTall[i+1][j]) && !(cliffPlacement[i][j-1] || cliffPlacement[i][j+1])) pane = true;
+                    else if ((cliffPaneAmendmentTall[i][j-1]) && (cliffPaneAmendmentTall[i][j+1]) && !(cliffPlacement[i-1][j] || cliffPlacement[i+1][j])) pane = true;
+                    // If the above two conditions are satisfied (one single-column thick pane of cliffs) we remove this column from placement
+                    if (pane) cliffPlacement[i][j] = false;
+                }
+        // Remove long, single-column thick "panes" of cliff columns with three block (1 + 2) drops that have no contiguous panes up- or down- slope
         for (int i = 1; i < 17; i++)
             for (int j = 1; j < 17; j++)
                 if (cliffPaneAmendment[i][j] && !cliffPaneAmendmentShort[i][j]) {
@@ -301,7 +315,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
         // Re-add any removed cliff amendment columns that are between two cliff columns after the above removals
         for (int i = 1; i < 17; i++)
             for (int j = 1; j < 17; j++)
-                if (cliffPaneAmendment[i][j] && !cliffPlacement[i][j]) {
+                if ((cliffPaneAmendment[i][j] || cliffPaneAmendmentTall[i][j]) && !cliffPlacement[i][j]) {
                     int surroundings = 0;
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
                         surroundings += cliffPlacement[i + offset.getStepX()][j + offset.getStepZ()] ? 1 : 0;
