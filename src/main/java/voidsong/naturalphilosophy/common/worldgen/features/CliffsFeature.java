@@ -91,6 +91,42 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 int min = Math.min(northHeight, Math.min(eastHeight, Math.min(southHeight, westHeight)));
                 int maxAdjacent = Math.max(northHeight, Math.max(eastHeight, Math.max(southHeight, westHeight)));
                 int max = Math.max(centerHeight, maxAdjacent);
+                // Get the adjacent directions in which where is an overhang discontinuity in the cliff face, processing before any continues to fill the entire array
+                boolean contiguous = false;
+                for (Direction offset : Direction.Plane.HORIZONTAL) {
+                    // Get the surface height to determine if this direction has potential to be an overhang
+                    int surfaceHeight = switch (offset) {
+                        case NORTH -> northHeight;
+                        case EAST -> eastHeight;
+                        case SOUTH -> southHeight;
+                        case WEST -> westHeight;
+                        default -> Integer.MIN_VALUE;
+                    };
+                    // Process overhangs where the adjacent column in this direction is higher than the central column
+                    if (surfaceHeight > centerHeight + 1) {
+                        // Offset-modified array indices
+                        int offsetX = i + offset.getStepX();
+                        int offsetZ = j + offset.getStepZ();
+                        // Only process for indices within the overhang depth array size, to avoid false positives or AIOOB errors
+                        if (Math.max(offsetX, offsetZ) < 17 && Math.min(offsetX, offsetZ) > -2) {
+                            // Check whether there is an adjacent overhang which has a gap between the lower side of the overhang and the top of this column
+                            if (overhangDepth[offsetX + 1][offsetZ + 1] < (surfaceHeight - centerHeight) && overhangDepth[offsetX + 1][offsetZ + 1] > 0) {
+                                overhangDiscontinuityDirections[i + 1][j + 1][offset.get2DDataValue()] = true;
+                                caveLipEdge[i + 1][j + 1] = true;
+                            // If the adjacent column is three or more blocks taller than the central column, this cliff does count as contiguous
+                            } else if (surfaceHeight - centerHeight > 2) {
+                                contiguous = true;
+                            }
+                        }
+                    // Process overhangs where the central column is higher than the adjacent column
+                    } else if (centerHeight > surfaceHeight + 1) {
+                        // If this column has no overhang or the adjacent column has a drop shorter than this column's overhang, this column is contiguous with it
+                        if (overhangDepth[i + 1][j + 1] == 0 || ((centerHeight - surfaceHeight) <= overhangDepth[i + 1][j + 1])) contiguous = true;
+                        // Otherwise, this column is discontiguous with the adjacent column across its overhang
+                        else if (overhangDepth[i + 1][j + 1] > 0)
+                            overhangDiscontinuityDirections[i + 1][j + 1][offset.get2DDataValue()] = true;
+                    }
+                }
                 // Check if we're on a cliff lip (low depth, flat height profile) based on the top of this block column if run at the surface
                 if (overhangDepth[i+1][j+1] > 0 && overhangDepth[i+1][j+1] < 4 && (max - blockY < 3)) continue;
                 // Add to the potential amendment placement area if we are just on the border
@@ -101,59 +137,8 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 if (max - min == 3 && centerHeight - min == 1) cliffPaneAmendmentShort[i + 1][j + 1] = true;
                 // Use the height difference we need to check to ensure this is a cliff (max - min >= 3) or a one-block spire (max > maxAdjacent)
                 if ((max - min) < 3 && !(max > maxAdjacent && (max - min) == 2)) continue;
-                // Process cliff overhang checks for this column
-                // Set offset height
-                mut.setWithOffset(origin, i, 0, j).setY(blockY + 2);
-                boolean caveLipFloor = false;
-                boolean unlippedCliff = false;
-                // Check that we're not at the bottom of a hanging-over cave entrance by checking if there's air pockets beneath ground height on the sides
-                for (Direction offset : Direction.Plane.HORIZONTAL) {
-                    // Get the surface height to determine if this direction has potential to be an overhang
-                    int surfaceHeight = switch (offset) {
-                        case NORTH -> northHeight;
-                        case EAST -> eastHeight;
-                        case SOUTH -> southHeight;
-                        case WEST -> westHeight;
-                        default -> Integer.MIN_VALUE;
-                    };
-                    // If this direction has potential to be an overhang for this column, determine whether it is or not
-                    if (surfaceHeight > centerHeight + 1) {
-                        boolean gappedColumn = false;
-                        // Get whether the column to the side is gapped; check overhang depth first then replaceability
-                        // Should cut down on expensive world queries while not disrupting position setting
-                        // Only checks overhang array when we are within bounds for it
-                        if (i + offset.getStepX() > -2 && i + offset.getStepX() < 17 && j + offset.getStepZ() > -2 && j + offset.getStepZ() < 17) {
-                            int offsetOverhang = overhangDepth[i + 1 + offset.getStepX()][j + 1 + offset.getStepZ()];
-                            gappedColumn = offsetOverhang < (surfaceHeight - centerHeight) && offsetOverhang > 0;
-                        }
-                        if (!gappedColumn) {
-                            // Get the replaceability of the block to any side, then reset the mutable pos
-                            mut.move(offset);
-                            gappedColumn = level.getBlockState(mut).canBeReplaced();
-                            // We need to always analyze the bottom block to ensure we don't desync from the true position
-                            gappedColumn = level.getBlockState(mut.move(Direction.DOWN)).canBeReplaced() || gappedColumn;
-                            mut.move(offset.getOpposite()).move(Direction.UP);
-                        }
-                        // Check the height to see if there is a gapped column below heightmap
-                        if (gappedColumn) {
-                            overhangDiscontinuityDirections[i + 1][j + 1][offset.get2DDataValue()] = true;
-                            caveLipFloor = true;
-                        }
-                        // Unlipped cliff should also require this to be grass or otherwise a replaceable block
-                        if (!gappedColumn && (surfaceHeight - centerHeight) > 2)
-                            unlippedCliff = true;
-                    // This check passes for a depth change for the column of at least 2, as well as if the columns are not discontinuous across that direction
-                    // Discontinuity is determined if the overhang depth of the center column is greater than or equal to the height change across the columns
-                    } else if (centerHeight > surfaceHeight + 1) {
-                        if (overhangDepth[i + 1][j + 1] == 0 || ((centerHeight - surfaceHeight) <= overhangDepth[i + 1][j + 1])) unlippedCliff = true;
-                    }
-                }
-                // Update the cave lip edge array, reset overhang discontinuity array, and continue
-                if (caveLipFloor && !unlippedCliff) {
-                    caveLipEdge[i + 1][j + 1] = true;
-                    overhangDiscontinuityDirections[i + 1][j + 1] = new boolean[]{false, false, false, false};
-                    continue;
-                }
+                // Update the cave lip edge array and continue
+                if (caveLipEdge[i + 1][j + 1] && !contiguous) continue;
                 // Check if we're at the bottom of the edge of a shallow cave (stone bottom, smaller than 5 block drop)
                 // We filter this to within the current chunk to not filter out already-placed cliffs from other chunks
                 if ((i >= 0 && i <= 15 && j >= 0 && j <= 15) && (maxAdjacent - centerHeight) < 5) {
