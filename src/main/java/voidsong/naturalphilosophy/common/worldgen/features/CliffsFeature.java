@@ -128,12 +128,12 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     }
                 }
                 // Check if we're on a cliff lip (low depth, flat height profile) based on the top of this block column if run at the surface
-                if (overhangDepth[i+1][j+1] > 0 && overhangDepth[i+1][j+1] < 4 && (max - blockY < 3)) continue;
+                if (overhangDepth[i+1][j+1] > 0 && overhangDepth[i+1][j+1] < 4 && (max - blockY < 3) && (overhangDepth[i+1][j+1] < centerHeight - min || overhangDepth[i+1][j+1] < 2)) continue;
                 // Add to the potential amendment placement area if we are just on the border
                 if ((max - min) == 2 && !(max > maxAdjacent)) cliffAmendmentPlacement[i + 1][j + 1] = true;
                 if (centerHeight - min == 2 && centerHeight == max) cliffUpslopeAmendment[i + 1][j + 1] = true;
                 if (max - min == 3) cliffPaneAmendment[i + 1][j + 1] = true;
-                if ((Math.abs(northHeight - southHeight) == 4 || Math.abs(eastHeight - westHeight) == 4) && maxAdjacent - centerHeight == 2 && config.test) cliffPaneAmendmentTall[i + 1][j + 1] = true;
+                if ((Math.abs(northHeight - southHeight) == 4 || Math.abs(eastHeight - westHeight) == 4) && maxAdjacent - centerHeight == 2) cliffPaneAmendmentTall[i + 1][j + 1] = true;
                 if (max - min == 3 && centerHeight - min == 1) cliffPaneAmendmentShort[i + 1][j + 1] = true;
                 // Use the height difference we need to check to ensure this is a cliff (max - min >= 3) or a one-block spire (max > maxAdjacent)
                 if ((max - min) < 3 && !(max > maxAdjacent && (max - min) == 2)) continue;
@@ -213,21 +213,17 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 if (overhangDepth[i][j] > 0 && !cliffPlacement[i][j]) {
                     int drops = 0;
                     int cliffs = 0;
-                    int centerHeight = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1));
-                    Direction crossHookDrop = null;
-                    Direction opposite;
+                    Direction overhang = null;
+                    Direction opposite = null;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent cliff column and drop columns
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
-                        int offsetHeight = getHeight(level, mut.setWithOffset(origin, i-1 + offset.getStepX(), 0, j-1 + offset.getStepZ()));
                         // Increment the number of discontinuous overhang drops and cliff columns opposite them adjacent to this block
-                        if (centerHeight > offsetHeight + Math.max(overhangDepth[i][j], 0)) {
+                        if (overhangDiscontinuityDirections[i][j][offset.get2DDataValue()]) {
                             // Increment drops
                             drops++;
                             // Increment any opposing cliff columns provided they are also not discontinuous
-                            opposite = offset.getOpposite();
-                            if (cliffPlacement[i + opposite.getStepX()][j + opposite.getStepZ()] && !overhangDiscontinuityDirections[i][j][opposite.get2DDataValue()]) {
-                                crossHookDrop = offset;
-                            }
+                            if (cliffPlacement[i + offset.getOpposite().getStepX()][j + offset.getOpposite().getStepZ()] && !overhangDiscontinuityDirections[i][j][offset.getOpposite().get2DDataValue()]) opposite = offset;
+                            else overhang = offset;
                         }
                         // Increment the number of adjacent cliff blocks that are not discontinuous
                         else if (cliffPlacement[i + offset.getStepX()][j + offset.getStepZ()] && !overhangDiscontinuityDirections[i][j][offset.get2DDataValue()]) cliffs++;
@@ -235,24 +231,9 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     // Fill in four cliffs or drops columns
                     if (drops > 0 && cliffs + drops == 4) cliffPlacement[i][j] = true;
                     // Check and fill in J-hook columns, ones where one cliff column is adjacent, and the other is offset back one block
-                    if (drops == 2 && cliffs == 1 && crossHookDrop != null) {
-                        // Coordinate offsets for the cross hook drop direction
-                        int xOffset = crossHookDrop.getStepX();
-                        int zOffset = crossHookDrop.getStepZ();
-                        // Clockwise and counterclockwise directions from the adjacent drop column, to prevent repeated calls to rotate directions
-                        Direction cw = crossHookDrop.getClockWise();
-                        Direction ccw = crossHookDrop.getCounterClockWise();
-                        // Check whether there is a J hooked column on the drop edge in the clockwise offset from the drop that is higher than the drop
-                        int cwOffsetHeight = getHeight(level, mut.setWithOffset(origin, i-1 + xOffset + cw.getStepX(), 0, j-1 + zOffset + cw.getStepZ()));
-                        boolean clockwise = cliffPlacement[i + xOffset + cw.getStepX()][j + zOffset + cw.getStepZ()] && !(cwOffsetHeight < centerHeight - overhangDepth[i][j]);
-                        // Check whether there is a J hooked column on the drop edge in the counterclockwise offset from the drop that is higher than the drop
-                        int ccwOffsetHeight = getHeight(level, mut.setWithOffset(origin, i-1 + xOffset + ccw.getStepX(), 0, j-1 + zOffset + ccw.getStepZ()));
-                        boolean counterclockwise = cliffPlacement[i + xOffset + ccw.getStepX()][j + zOffset + ccw.getStepZ()] && !(ccwOffsetHeight < centerHeight - overhangDepth[i][j]);
-                        // Place the cliff column for the central overhang column
-                        if (clockwise || counterclockwise) cliffPlacement[i][j] = true;
-                        // Place cliff column in the direction of the cliff hook behind it, to ensure there is not dirt visible behind the stone column
-                        if (clockwise) cliffPlacement[i + cw.getStepX()][j + cw.getStepZ()] = true;
-                        else if (counterclockwise) cliffPlacement[i + ccw.getStepX()][j + ccw.getStepZ()] = true;
+                    if (drops == 2 && cliffs == 1 && overhang != null && opposite != null) {
+                        cliffPlacement[i][j] = true;
+                        cliffPlacement[i+overhang.getOpposite().getStepX()][j+overhang.getOpposite().getStepZ()] = true;
                     }
                 }
         // Remove long, single-column thick "panes" of cliff columns with no two-block drops that form along the bottom of short, sharp drops of three blocks
