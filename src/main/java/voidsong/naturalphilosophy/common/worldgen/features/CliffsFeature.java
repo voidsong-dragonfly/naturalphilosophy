@@ -248,28 +248,23 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         cliffPlacement[i][j] = false;
                     }
                 }
-        // Remove long, single-column thick "panes" of cliff columns with four block (2 + 2) drops that have no contiguous panes up- or down- slope
+        // Remove long, single-column thick "panes" of cliff columns that have no contiguous panes up- or down- slope
         for (int i = 1; i < 17; i++)
-            for (int j = 1; j < 17; j++)
+            for (int j = 1; j < 17; j++) {
+                boolean pane = false;
                 if (cliffPaneAmendmentTall[i][j]) {
-                    boolean pane = false;
                     // The pane-detection checks for one or two parallel offset single-width pane columns that are tall, then checks to make sure there's no cliff columns of any type in the perpendicular direction
-                    if ((cliffPaneAmendmentTall[i-1][j]) && (cliffPaneAmendmentTall[i+1][j]) && !(cliffPlacement[i][j-1] || cliffPlacement[i][j+1])) pane = true;
-                    else if ((cliffPaneAmendmentTall[i][j-1]) && (cliffPaneAmendmentTall[i][j+1]) && !(cliffPlacement[i-1][j] || cliffPlacement[i+1][j])) pane = true;
-                    // If the above two conditions are satisfied (one single-column thick pane of cliffs) we remove this column from placement
-                    if (pane) cliffPlacement[i][j] = false;
+                    if (cliffPaneAmendmentTall[i-1][j] && cliffPaneAmendmentTall[i+1][j] && !(cliffPlacement[i][j-1] || cliffPlacement[i][j+1])) pane = true;
+                    else if (cliffPaneAmendmentTall[i][j-1] && cliffPaneAmendmentTall[i][j+1] && !(cliffPlacement[i-1][j] || cliffPlacement[i+1][j])) pane = true;
                 }
-        // Remove long, single-column thick "panes" of cliff columns with three block (1 + 2) drops that have no contiguous panes up- or down- slope
-        for (int i = 1; i < 17; i++)
-            for (int j = 1; j < 17; j++)
                 if (cliffPaneAmendment[i][j] && !cliffPaneAmendmentShort[i][j]) {
-                    boolean pane = false;
                     // The pane-detection checks for one or two parallel offset single-width pane columns that are not short, then checks to make sure there's no cliff columns of any type in the perpendicular direction
-                    if ((cliffPaneAmendment[i-1][j] && !cliffPaneAmendmentShort[i-1][j]) && (cliffPaneAmendment[i+1][j] && !cliffPaneAmendmentShort[i+1][j]) && !(cliffPlacement[i][j-1] || cliffPlacement[i][j+1])) pane = true;
-                    else if ((cliffPaneAmendment[i][j-1] && !cliffPaneAmendmentShort[i][j-1]) && (cliffPaneAmendment[i][j+1] && !cliffPaneAmendmentShort[i][j+1]) && !(cliffPlacement[i-1][j] || cliffPlacement[i+1][j])) pane = true;
-                    // If the above two conditions are satisfied (one single-column thick pane of cliffs) we remove this column from placement
-                    if (pane) cliffPlacement[i][j] = false;
+                    if ((cliffPaneAmendment[i - 1][j] && !cliffPaneAmendmentShort[i - 1][j]) && (cliffPaneAmendment[i + 1][j] && !cliffPaneAmendmentShort[i + 1][j]) && !(cliffPlacement[i][j - 1] || cliffPlacement[i][j + 1])) pane = true;
+                    else if ((cliffPaneAmendment[i][j - 1] && !cliffPaneAmendmentShort[i][j - 1]) && (cliffPaneAmendment[i][j + 1] && !cliffPaneAmendmentShort[i][j + 1]) && !(cliffPlacement[i - 1][j] || cliffPlacement[i + 1][j])) pane = true;
                 }
+                // If any of the above two conditions are satisfied (one single-column thick pane of cliffs) we remove this column from placement
+                if (pane) cliffPlacement[i][j] = false;
+            }
         // Remove any cliff areas that are two adjacent columns with no cliffs surrounding them or isolated adjacent triple columns
         for (int i = 1; i < 17; i++)
             for (int j = 1; j < 17; j++) {
