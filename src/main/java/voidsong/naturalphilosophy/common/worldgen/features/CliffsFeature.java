@@ -19,6 +19,8 @@ import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvi
 import voidsong.naturalphilosophy.common.blocks.interfaces.GrowingPlantBlockExtension;
 import voidsong.naturalphilosophy.common.worldgen.features.CliffsFeature.CliffsConfiguration;
 
+import javax.annotation.Nullable;
+
 public class CliffsFeature extends Feature<CliffsConfiguration> {
     public CliffsFeature(Codec<CliffsConfiguration> codec) {
         super(codec);
@@ -515,6 +517,73 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
         } else {
             return placement[indexX][indexZ];
         }
+    }
+
+    /**
+     * Filters out isolated patches of cliff columns up to a maximum contiguous square size from a placement array
+     * @param array Placement array to filter; must be 18 by 18
+     * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
+     * @param maxContiguousSize Square side size maximum area to check. Maximum value 8, minimum value 1
+     */
+    private void filterChunkArray(boolean[][] array, boolean[][][] discontinuity, int maxContiguousSize) {
+        // Clamp max contiguous size to [1,8] and determine the max array index from -1 it corresponds to
+        maxContiguousSize = Math.clamp(maxContiguousSize, 1, 8);
+        // Set up direction variable for array iteration to store edge inverse normal
+        Direction normal;
+
+        // Iterate the placement array column by column and check each available size up to the max at said column
+        for (int i = 1; i < 17; i++) for (int j = 1; j < 17; j++) {
+            // Internal square and external square arrays for later comparison
+            int[] internal = new int[maxContiguousSize];
+            int[] external = new int[maxContiguousSize];
+            // Determine the actual maximum square size for this area, bounded by (chunk square + 1) blocks in all directions
+            int offsetMax = Math.min(Math.min(maxContiguousSize, 17 - i), Math.min(maxContiguousSize, 17 - j));
+            // Iterate the maximum size square we can check and append to the internal & external counts for each size as necessary
+            for (int k = -1; k <= offsetMax; k++) for (int l = -1; l <= offsetMax; l++) {
+                // If we have a column at this coordinate, process for each internal/external square
+                if (array[i+k][j+l]) {
+                    // Get the minimum and maximum coordinate for determining which bucket we fit into
+                    int min = Math.min(k, l);
+                    int max = Math.max(k,l);
+                    // Process for each index up to the max we can fit within the previously specified boundaries
+                    for (int index = Math.max(0, max-1); index < maxContiguousSize; index++) {
+                        // Get the interior direction normal to this column for this index, or null if it is not an edge
+                        normal = getEdgeNormal(index+1, k, l);
+                        // If the edge interior normal direction exists, increment external columns count IF there is no discontinuity and an adjacent column
+                        if (normal != null && !discontinuity[i+k][j+l][normal.get2DDataValue()] && array[i+k+normal.getStepX()][j+l+normal.getStepZ()]) {
+                            external[index]++;
+                        // Otherwise, if we are within the internal square, increment internal columns count
+                        } else if (min > -1 && max <= index) {
+                            internal[index]++;
+                        }
+                    }
+                }
+            }
+            // If we have any columns in the full processable square, process removals
+            if (internal[maxContiguousSize - 1] != 0) {
+                // Iterate up to the maximum possible square size from this column
+                for (int k = 0; k < offsetMax; k++) for (int l = 0; l < offsetMax; l++) {
+                    // Iterate through all internal square sizes which apply to this column and mark removal as necessary
+                    boolean remove = false;
+                    for (int index = 0; index < offsetMax; index++) remove = remove || (external[index] == 0 && internal[index] > 0);
+                    // Remove the column from the array if at least one removal check has passed
+                    if (remove) array[i+k][j+l] = false;
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the inverse edge normal direction, to be used for checking discontinuities across square edges found from iterating cliff column arrays
+     * @param size Maximum size of the "internal" square from {@link CliffsFeature#filterChunkArray} to use for determining edge location
+     * @param k X offset from the origin location. Minimum value -1, maximum value size
+     * @param l Z offset from the origin location. Minimum value -1, maximum value size
+     * @return Direction inverse to the normal of the edge direction for use in checking overhang discontinuity, or null if none applies
+     */
+    @Nullable
+    private Direction getEdgeNormal(int size, int k, int l) {
+        if (k == l || (Math.max(k,l) == size && Math.min(k,l) == -1)) return null;
+        return k == -1 ? Direction.EAST : l == -1 ? Direction.SOUTH : k == size ? Direction.WEST : l == size ?  Direction.NORTH : null;
     }
 
     public record CliffsConfiguration(BlockStateProvider provider, BlockPredicate replaceable, BlockPredicate passthrough, boolean test) implements FeatureConfiguration {
