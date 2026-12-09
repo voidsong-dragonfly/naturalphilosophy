@@ -134,8 +134,8 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 // Add to the potential amendment placement area if we are just on the border
                 if ((max - min) == 2 && !(max > maxAdjacent)) cliffAmendmentPlacement[i + 1][j + 1] = true;
                 if (centerHeight - min == 2 && centerHeight == max) cliffUpslopeAmendment[i + 1][j + 1] = true;
-                if (max - min == 3) cliffPaneAmendment[i + 1][j + 1] = true;
                 if ((Math.abs(northHeight - southHeight) == 4 || Math.abs(eastHeight - westHeight) == 4) && maxAdjacent - centerHeight == 2) cliffPaneAmendmentTall[i + 1][j + 1] = true;
+                if ((Math.abs(northHeight - southHeight) == 3 || Math.abs(eastHeight - westHeight) == 3) && centerHeight - min == 2) cliffPaneAmendment[i + 1][j + 1] = true;
                 if (max - min == 3 && centerHeight - min == 1) cliffPaneAmendmentShort[i + 1][j + 1] = true;
                 // Use the height difference we need to check to ensure this is a cliff (max - min >= 3) or a one-block spire (max > maxAdjacent)
                 if ((max - min) < 3 && !(max > maxAdjacent && (max - min) == 2)) continue;
@@ -521,11 +521,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
 
     /**
      * Filters out isolated patches of cliff columns up to a maximum contiguous square size from a placement array
-     * @param array Placement array to filter; must be 18 by 18
+     * @param columns Placement array to filter; must be 18 by 18
      * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
      * @param maxContiguousSize Square side size maximum area to check. Maximum value 8, minimum value 1
      */
-    private void filterChunkArray(boolean[][] array, boolean[][][] discontinuity, int maxContiguousSize) {
+    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, int maxContiguousSize) {
         // Clamp max contiguous size to [1,8] and determine the max array index from -1 it corresponds to
         maxContiguousSize = Math.clamp(maxContiguousSize, 1, 8);
         // Set up direction variable for array iteration to store edge inverse normal
@@ -541,7 +541,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
             // Iterate the maximum size square we can check and append to the internal & external counts for each size as necessary
             for (int k = -1; k <= offsetMax; k++) for (int l = -1; l <= offsetMax; l++) {
                 // If we have a column at this coordinate, process for each internal/external square
-                if (array[i+k][j+l]) {
+                if (columns[i+k][j+l]) {
                     // Get the minimum and maximum coordinate for determining which bucket we fit into
                     int min = Math.min(k, l);
                     int max = Math.max(k,l);
@@ -550,7 +550,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         // Get the interior direction normal to this column for this index, or null if it is not an edge
                         normal = getEdgeNormal(index+1, k, l);
                         // If the edge interior normal direction exists, increment external columns count IF there is no discontinuity and an adjacent column
-                        if (normal != null && !discontinuity[i+k][j+l][normal.get2DDataValue()] && array[i+k+normal.getStepX()][j+l+normal.getStepZ()]) {
+                        if (normal != null && !discontinuity[i+k][j+l][normal.get2DDataValue()] && columns[i+k+normal.getStepX()][j+l+normal.getStepZ()]) {
                             external[index]++;
                         // Otherwise, if we are within the internal square, increment internal columns count
                         } else if (min > -1 && max <= index) {
@@ -567,7 +567,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     boolean remove = false;
                     for (int index = 0; index < offsetMax; index++) remove = remove || (external[index] == 0 && internal[index] > 0);
                     // Remove the column from the array if at least one removal check has passed
-                    if (remove) array[i+k][j+l] = false;
+                    if (remove) columns[i+k][j+l] = false;
                 }
             }
         }
@@ -584,6 +584,60 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
     private Direction getEdgeNormal(int size, int k, int l) {
         if (k == l || (Math.max(k,l) == size && Math.min(k,l) == -1)) return null;
         return k == -1 ? Direction.EAST : l == -1 ? Direction.SOUTH : k == size ? Direction.WEST : l == size ?  Direction.NORTH : null;
+    }
+
+    /**
+     * Filters out thin 'panes' of cliff columns from a placement array
+     * @param columns Placement array to filter; must be 18 by 18
+     * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
+     * @param feet Array of columns to consider as 'cliff feet' to filter; must be 18 by 18
+     * @param panes Array of columns to consider as 'cliff panes' to filter; must be 18 by 18
+     */
+    private void filterChunkPanes(boolean[][] columns, boolean[][][] discontinuity, boolean[][] feet, boolean[][] panes) {
+        // Iterate the placement array column by column and check both arrangements of tall panes/normal panes
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++) {
+                int k = 0,l = 0;
+                boolean pane = false;
+                // Mark pane columns contiguous to two parallel offset pane columns, with at most one foot column normal to that axis and no non-foot columns normal to that axis
+                if (panes[i][j]) {
+                    if (panes[i-1][j] && panes[i+1][j]) {
+                        if (columns[i][j-1] || columns[i][j+1]) break;
+                        pane = true;
+                        l = feet[i][j-1] ? -1 : feet[i][j+1] ? 1 : 0;
+                    } else if (panes[i][j-1] && panes[i][j+1]) {
+                        if (columns[i-1][j] || columns[i+1][j]) break;
+                        pane = true;
+                        k = feet[i-1][j] ? -1 : feet[i+1][j] ? 1 : 0;
+                    }
+                }
+                // Mark cliff foot columns parallel to one or two other foot columns with no other adjacent columns
+                else if (feet[i][j]) {
+                    if (feet[i-1][j] || feet[i+1][j]) {
+                        if (columns[i][j-1] || columns[i][j+1]) break;
+                        pane = true;
+                    } else if (feet[i][j-1] || feet[i][j+1]) {
+                        if (columns[i-1][j] || columns[i+1][j]) break;
+                        pane = true;
+                    }
+                }
+                // If any of the above conditions are satisfied (one single-column thick pane of cliffs) we remove this column from placement
+                if (pane) columns[i][j] = false;
+                // If there was an identified cliff foot column for this column, remove that as well
+                if (k != 0) columns[i+k][j] = false;
+                if (l != 0) columns[i][j+l] = false;
+            }
+
+        // Re-add any removed tall-pane or pane columns that are between two cliff columns after the above removals
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (panes[i][j] && !columns[i][j]) {
+                    int surroundings = 0;
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        surroundings += columns[i + offset.getStepX()][j + offset.getStepZ()] ? 1 : 0;
+                    }
+                    if (surroundings > 1) columns[i][j] = true;
+                }
     }
 
     public record CliffsConfiguration(BlockStateProvider provider, BlockPredicate replaceable, BlockPredicate passthrough, boolean test) implements FeatureConfiguration {
