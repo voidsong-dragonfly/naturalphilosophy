@@ -323,13 +323,26 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     // Set up search variables
                     int surroundings = 0;
                     int height = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1));
-                    Direction move = null;
+                    int offsetHeight;
+                    Direction cw, ccw, move = null;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent columns & get the max height difference
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
                         // Surroundings does not increment for discontinuous contact across cliff overhangs even if cliff placement is present
                         if (cliffPlacement[i + offset.getStepX()][j + offset.getStepZ()] && !overhangDiscontinuityDirections[i][j][offset.get2DDataValue()]) {
                             surroundings++;
-                            if (height -2 < getHeight(level, mut.setWithOffset(origin, i-1+offset.getStepX(), 0, j-1+offset.getStepZ()))) move = offset.getOpposite();
+                            offsetHeight = getHeight(level, mut.setWithOffset(origin, i-1+offset.getStepX(), 0, j-1+offset.getStepZ()));
+                            // Mark the movement direction if the adjoining column has a smaller than two block drop
+                            if (height -2 < offsetHeight) move = offset.getOpposite();
+                            // Otherwise, potentially mark the movement direction pending further analysis if the adjoining column has an exactly two block drop that's not a cliff foot and there's a path for the sweep to move down
+                            if (height -2 == offsetHeight && cliffUpslopeAmendment[i + -offset.getStepX()][j + -offset.getStepZ()] && !cliffPaneAmendmentShort[i + offset.getStepX()][j + offset.getStepZ()]) {
+                                cw = offset.getClockWise();
+                                ccw = offset.getCounterClockWise();
+                                // In both the clockwise and counterclockwise rotations, check if there is a cliff pane of one block in width that we would sweep along the top of, and mark the sweep direction if so
+                                if (cliffPlacement[i + cw.getStepX()][j + cw.getStepZ()] && !arrayGetOrDefault(cliffPlacement, i, j, cw, cw, true) && !cliffPlacement[i + ccw.getStepX()][j + ccw.getStepZ()])
+                                    move = offset.getOpposite();
+                                if (cliffPlacement[i + ccw.getStepX()][j + ccw.getStepZ()] && !arrayGetOrDefault(cliffPlacement, i, j, ccw, ccw, true) && !cliffPlacement[i + cw.getStepX()][j + cw.getStepZ()])
+                                    move = offset.getOpposite();
+                            }
                         }
                     }
                     // If the origin column has two or more adjacent columns and the direction of travel has been specified, we check to place the amendment pane
@@ -339,15 +352,17 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         int xOffset = i + move.getStepX();
                         int zOffset = j + move.getStepZ();
                         boolean lastValid = true;
+                        boolean sides = false, equalHeight = false;
                         // While we are not outside the chunk, and we have amendment columns to continue into, continue searching
-                        while (xOffset > 0 && xOffset < 18 && zOffset > 0 && zOffset < 18 && cliffUpslopeAmendment[xOffset][zOffset] && !cliffPlacement[xOffset][zOffset] && lastValid) {
-                            boolean sides = cliffPlacement[xOffset + move.getClockWise().getStepX()][zOffset + move.getClockWise().getStepZ()] || cliffPlacement[xOffset + move.getCounterClockWise().getStepX()][zOffset + move.getCounterClockWise().getStepZ()];
-                            boolean equalHeight = getHeight(level, mut.setWithOffset(origin, xOffset-1, 0, zOffset-1)) == height;
+                        while (xOffset > 0 && xOffset < 18 && zOffset > 0 && zOffset < 18 && !cliffPlacement[xOffset][zOffset] && lastValid) {
+                            // Update whether this column has a cliff to either side and is of equal height. These are updated regardless of whether this column is a potential continuation as they are used to fill in single columns later
+                            sides = cliffPlacement[xOffset + move.getClockWise().getStepX()][zOffset + move.getClockWise().getStepZ()] || cliffPlacement[xOffset + move.getCounterClockWise().getStepX()][zOffset + move.getCounterClockWise().getStepZ()];
+                            equalHeight = getHeight(level, mut.setWithOffset(origin, xOffset-1, 0, zOffset-1)) == height;
                             // If we have at least one perpendicular cliff column and the next amendment is at equal height to the pane, continue and mark this column as cliff
-                            if (sides && equalHeight) {
+                            if (sides && equalHeight && cliffUpslopeAmendment[xOffset][zOffset]) {
                                 count++;
                                 cliffPlacement[xOffset][zOffset] = true;
-                                // Otherwise, we exit early by telling the while loop that the last column was invalid
+                            // Otherwise, we exit early by telling the while loop that the last column was invalid
                             } else {
                                 lastValid = false;
                             }
@@ -357,6 +372,8 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         }
                         // If we placed one or more columns that are not the origin column, mark the origin column as a cliff as well
                         if (count > 1) cliffPlacement[i][j] = true;
+                        // Fill in the original column if the next column would be placeable IF it had a two block drop; this catches several kinds of single-column two-block drops that should be filled in, including J-hooks
+                        if (count == 1 && equalHeight && sides) cliffPlacement[i][j] = true;
                     }
                 }
         // Remove any cliff areas that are two or three adjacent pane-amendment columns with no cliffs surrounding them, discounting other columns that cross chunk boundaries
