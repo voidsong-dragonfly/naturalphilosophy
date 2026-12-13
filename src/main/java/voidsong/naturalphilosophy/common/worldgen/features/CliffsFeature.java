@@ -321,16 +321,17 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
             for (int j = 1; j < 17; j++)
                 if (cliffUpslopeAmendment[i][j] && !cliffPlacement[i][j]) {
                     // Set up search variables
-                    int surroundings = 0;
+                    int offsetHeight, surroundings = 0;
                     int height = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1));
-                    int offsetHeight;
                     Direction cw, ccw, move = null;
+                    boolean flat = false;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent columns & get the max height difference
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
                         // Surroundings does not increment for discontinuous contact across cliff overhangs even if cliff placement is present
                         if (cliffPlacement[i + offset.getStepX()][j + offset.getStepZ()] && !overhangDiscontinuityDirections[i][j][offset.get2DDataValue()]) {
                             surroundings++;
                             offsetHeight = getHeight(level, mut.setWithOffset(origin, i-1+offset.getStepX(), 0, j-1+offset.getStepZ()));
+                            if (offsetHeight == height) flat = true;
                             // Mark the movement direction if the adjoining column has a smaller than two block drop
                             if (height -2 < offsetHeight) move = offset.getOpposite();
                             // Otherwise, potentially mark the movement direction pending further analysis if the adjoining column has an exactly two block drop that's not a cliff foot and there's a path for the sweep to move down
@@ -373,7 +374,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         // If we placed one or more columns that are not the origin column, mark the origin column as a cliff as well
                         if (count > 1) cliffPlacement[i][j] = true;
                         // Fill in the original column if the next column would be placeable IF it had a two block drop; this catches several kinds of single-column two-block drops that should be filled in, including J-hooks
-                        if (count == 1 && equalHeight && sides) cliffPlacement[i][j] = true;
+                        if (count == 1 && equalHeight && (flat || sides)) cliffPlacement[i][j] = true;
                     }
                 }
         // Remove any cliff areas that are two or three adjacent pane-amendment columns with no cliffs surrounding them, discounting other columns that cross chunk boundaries
