@@ -659,7 +659,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
     }
 
     /**
-     * Filters out thin 'panes' of cliff columns from a placement array
+     * Amends the top of cliff columns that are not steep enough to be in the first pass but should be via proximity
      * @param origin {@link BlockPos} origin of the Feature in the chunk
      * @param level {@link WorldGenLevel} this feature is placing in
      * @param columns Placement array to filter; must be 18 by 18
@@ -710,8 +710,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         boolean sides = false, equalHeight = false;
                         // While we are not outside the chunk, and we have amendment columns to continue into, continue searching
                         while (xOffset > 0 && xOffset < 18 && zOffset > 0 && zOffset < 18 && !columns[xOffset][zOffset] && lastValid) {
+                            // Direction updates
+                            cw = move.getClockWise();
+                            ccw = move.getCounterClockWise();
                             // Update whether this column has a cliff to either side and is of equal height. These are updated regardless of whether this column is a potential continuation as they are used to fill in single columns later
-                            sides = columns[xOffset + move.getClockWise().getStepX()][zOffset + move.getClockWise().getStepZ()] || columns[xOffset + move.getCounterClockWise().getStepX()][zOffset + move.getCounterClockWise().getStepZ()];
+                            sides = columns[xOffset + cw.getStepX()][zOffset + cw.getStepZ()] || columns[xOffset + ccw.getStepX()][zOffset + ccw.getStepZ()];
                             equalHeight = getHeight(level, mut.setWithOffset(origin, xOffset-1, 0, zOffset-1)) == height;
                             // If we have at least one perpendicular cliff column and the next amendment is at equal height to the pane, continue and mark this column as cliff
                             if (sides && equalHeight && tops[xOffset][zOffset]) {
