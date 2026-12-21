@@ -736,6 +736,56 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 }
     }
 
+    /**
+     * Amends the overhang cliff columns that are to shallow to be included in the first pass but should be via proximity
+     * @param origin {@link BlockPos} origin of the Feature in the chunk
+     * @param level {@link WorldGenLevel} this feature is placing in
+     * @param columns Placement array to filter; must be 18 by 18
+     * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
+     * @param depth Overhang depth array for the above placement array; must be 18 by 18
+     */
+    private void amendOverhangs(BlockPos origin, WorldGenLevel level, boolean[][] columns, boolean[][][] discontinuity, byte[][] depth) {
+        // Iterate the placement array column by column and check whether this column should be amended
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (depth[i][j] > 0 && !columns[i][j]) {
+                    int drops = 0;
+                    int cliffs = 0;
+                    Direction overhang = null;
+                    Direction opposite = null;
+                    // Search the directly adjacent columns (plus shape) to count the number of adjacent cliff column and drop columns
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        // Increment the number of discontinuous overhang drops and cliff columns opposite them adjacent to this block
+                        if (discontinuity[i][j][offset.get2DDataValue()]) {
+                            // Increment drops
+                            drops++;
+                            // Increment any opposing cliff columns provided they are also not discontinuous
+                            if (columns[i + offset.getOpposite().getStepX()][j + offset.getOpposite().getStepZ()] && !discontinuity[i][j][offset.getOpposite().get2DDataValue()]) opposite = offset;
+                            else overhang = offset;
+                        }
+                        // Increment the number of adjacent cliff blocks that are not discontinuous
+                        else if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) cliffs++;
+                    }
+                    // Fill in columns with four adjacent cliffs or drops
+                    if (drops > 0 && cliffs + drops == 4) columns[i][j] = true;
+                    // Check and fill in J-hook columns, ones where one cliff column is adjacent, and the other is offset back one block
+                    if (drops == 2 && cliffs == 1 && overhang != null && opposite != null) {
+                        columns[i][j] = true;
+                        columns[i+overhang.getOpposite().getStepX()][j+overhang.getOpposite().getStepZ()] = true;
+                    // Fill in columns with true diagonals that are missing due to being short overhangs
+                    } else if (drops == 2) {
+                        // Get the center height to compare to
+                        MutableBlockPos pos = origin.mutable().move(i -1, 0, j -1);
+                        int center = getHeight(level, pos);
+                        // Ensure this column has diagonal neighbors and is at the same height as them
+                        boolean diagonals = (columns[i+1][j+1] && columns[i-1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j -2)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j)) == center;
+                        diagonals = diagonals || ((columns[i-1][j+1] && columns[i+1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j -2)) == center);
+                        // If the above is true, this column should be marked for cliffs
+                        if (diagonals) columns[i][j] = true;
+                    }
+                }
+    }
+
     public record CliffsConfiguration(BlockStateProvider provider, BlockPredicate replaceable, BlockPredicate passthrough, boolean test) implements FeatureConfiguration {
         public static final Codec<CliffsConfiguration> CODEC = RecordCodecBuilder.create(builder -> builder.group(
             BlockStateProvider.CODEC.fieldOf("to_place").forGetter(CliffsConfiguration::provider),
