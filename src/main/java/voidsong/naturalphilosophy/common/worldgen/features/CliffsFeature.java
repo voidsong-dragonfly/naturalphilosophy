@@ -583,7 +583,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 for (int k = 0; k < offsetMax; k++) for (int l = 0; l < offsetMax; l++) {
                     // Iterate through all internal square sizes which apply to this column and mark removal as necessary
                     boolean remove = false;
-                    for (int index = 0; index < offsetMax; index++) remove = remove || (external[index] == 0 && internal[index] > 0);
+                    for (int index = Math.max(k, l); index < offsetMax; index++) remove = remove || (external[index] == 0 && internal[index] > 0);
                     // Remove the column from the array if at least one removal check has passed
                     if (remove) columns[i+k][j+l] = false;
                 }
