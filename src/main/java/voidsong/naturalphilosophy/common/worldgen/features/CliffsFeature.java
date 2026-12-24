@@ -541,20 +541,24 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      * Filters out isolated patches of cliff columns up to a maximum contiguous square size from a placement array
      * @param columns Placement array to filter; must be 18 by 18
      * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
+     * @param shallow Array of columns to consider as minimum height differential cliffs to filter; must be 18 by 18
+     * @param feet Array of columns to consider as 'cliff feet' to filter; must be 18 by 18
+     * @param amendment Array of columns to consider as 'almost cliffs' to filter; must be 18 by 18
      * @param maxContiguousSize Square side size maximum area to check. Maximum value 8, minimum value 1
+     * @param maxInternalBlocks Maximum internal blocks the largest square size is allowed to have while still being removed
      */
-    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, boolean[][] feet, boolean[][] panes, boolean[][] amendment, int maxContiguousSize) {
+    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, boolean[][] shallow, boolean[][] feet, boolean[][] amendment, int maxContiguousSize, int maxInternalBlocks, boolean test) {
         // Clamp max contiguous size to [1,8] and determine the max array index from -1 it corresponds to
         maxContiguousSize = Math.clamp(maxContiguousSize, 1, 8);
         // Set up direction variable for array iteration to store edge inverse normal
         Direction normal;
-
         // Iterate the placement array column by column and check each available size up to the max at said column
         for (int i = 1; i < 17; i++) for (int j = 1; j < 17; j++) {
             // Internal square and external square arrays for later comparison
             int[] internal = new int[maxContiguousSize];
             int[] external = new int[maxContiguousSize];
             int[] passthrough = new int[maxContiguousSize];
+            int[][] straddling = new int[maxContiguousSize][4];
             // Determine the actual maximum square size for this area, bounded by (chunk square + 1) blocks in all directions
             int offsetMax = Math.min(Math.min(maxContiguousSize, 17 - i), Math.min(maxContiguousSize, 17 - j));
             // Iterate the maximum size square we can check and append to the internal & external counts for each size as necessary
@@ -573,10 +577,16 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                             // Always increment the external array no matter its status
                             external[index]++;
                             // Increment chunk-edge passthrough so we can remove some small patches crossing chunk borders
-                            if ((i+k == 0 || i+k == 17 || j+l == 0 || j+l == 17) && getPassthrough(panes, feet, amendment, i+k, j+l, normal)) passthrough[index]++;
+                            if (i+k == 0 || i+k == 17 || j+l == 0 || j+l == 17) {
+                                if (getEdgePassthrough(shallow, amendment, i+k, j+l, normal)) passthrough[index]++;
+                                if (shallow[i+k][j+l]) straddling[index][0]++;
+                                if (feet[i+k][j+l]) straddling[index][1]++;
+                            }
                         // Otherwise, if we are within the internal square, increment internal columns count
                         } else if (min > -1 && max <= index) {
                             internal[index]++;
+                            if (shallow[i+k][j+l]) straddling[index][2]++;
+                            if (feet[i+k][j+l]) straddling[index][3]++;
                         }
                     }
                 }
@@ -587,11 +597,18 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 for (int k = 0; k < offsetMax; k++) for (int l = 0; l < offsetMax; l++) {
                     // Iterate through all internal square sizes which apply to this column and mark removal as necessary
                     boolean remove = false;
-                    for (int index = Math.max(k, l); index < offsetMax; index++)
-                        if (internal[index] > 0 && (external[index] == 0 || (external[index] == 1 && passthrough[index] == 1 && internal[index] > 0))) {
+                    for (int index = Math.max(k, l); index < offsetMax; index++) {
+                        // Mark removal if this column is part of a shallow patch straddling the edge of a cliff that may not be removed by other methods
+                        if (internal[index] > 0 && getShallowPatchEdgePassthrough(internal, external, straddling, index, maxContiguousSize)) {
                             remove = true;
                             break;
                         }
+                        // Mark removal if this column is part of a square that has no exterior connections or a single shallow connection crossing chunk boundaries
+                        if (internal[index] > 0 && (external[index] == 0 || (external[index] == 1 && passthrough[index] == 1))) {
+                            remove = true;
+                            break;
+                        }
+                    }
                     // Remove the column from the array if at least one removal check has passed
                     if (remove) columns[i+k][j+l] = false;
                 }
@@ -601,13 +618,32 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
 
     /**
      * Checks whether this column can be passed through on a chunk edge continuity check
+     * @param shallow Array of columns to consider as minimum height differential cliffs to filter; must be 18 by 18
+     * @param amendment Array of columns to consider as 'almost cliffs' to filter; must be 18 by 18
      * @param x X offset from the origin location.
      * @param z Z offset from the origin location.
      * @param normal Direction offset from this location to check the 'interior column'
      * @return boolean whether this column can be passed through if it has an adjacent column that also passes through across a chunk border
      */
-    private boolean getPassthrough(boolean[][] panes, boolean[][] feet, boolean[][] amendment, int x, int z, Direction normal) {
-        return (panes[x][z] || feet[x][z] || amendment[x][z]) && (panes[x+normal.getStepX()][z+normal.getStepZ()] || feet[x+normal.getStepX()][z+normal.getStepZ()] || amendment[x+normal.getStepX()][z+normal.getStepZ()]);
+    private boolean getEdgePassthrough(boolean[][] shallow, boolean[][] amendment, int x, int z, Direction normal) {
+        return (shallow[x][z] || amendment[x][z]) && (shallow[x+normal.getStepX()][z+normal.getStepZ()] || amendment[x+normal.getStepX()][z+normal.getStepZ()]);
+    }
+
+    /**
+     * Checks whether this column can be passed through on a chunk edge continuity check for shallow patches straddling chunk boundaries
+     * @param internal int[] the length of the max contiguous size -1 containing the number of columns present inside that size square
+     * @param external int[] the length of the max contiguous size -1 containing the number of adjacent external columns present around that size square
+     * @param shallow int[][] containing the number of shallow cliff, cliff foot columns for the external and internal squares respectively for this size
+     * @param index the index to evaluate the arrays at
+     * @param maxContiguousSize the maximum horizontal size of the squares being checked; used to determine maximum patch size allowable without a foot column
+     */
+    private boolean getShallowPatchEdgePassthrough(int[] internal, int[] external, int[][] shallow, int index, int maxContiguousSize) {
+        // If this square has an interior wholly of 'shallow' columns (minimum height cliffs, amendments) then mark removal if we have at least one cliff foot column or a size under maxContiguousSize and the exterior is entirely cliff feet
+        if (shallow[index][2] == internal[index] && (shallow[index][2] < maxContiguousSize || shallow[index][3] > 0) && shallow[index][1] == external[index]) return true;
+        // If this square has an interior wholly of 'cliff foot' columns then mark removal if the exterior is entirely 'shallow' columns and has at least one cliff foot column or a size under maxContiguousSize
+        if (shallow[index][3] == internal[index] && (shallow[index][0] < maxContiguousSize || shallow[index][1] > 0) && shallow[index][0] == external[index]) return true;
+        // Default return if neither of the above are true
+        return false;
     }
 
     /**
