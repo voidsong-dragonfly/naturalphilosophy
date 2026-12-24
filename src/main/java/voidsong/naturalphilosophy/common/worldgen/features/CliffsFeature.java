@@ -547,7 +547,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      * @param maxContiguousSize Square side size maximum area to check. Maximum value 8, minimum value 1
      * @param maxInternalBlocks Maximum internal blocks the largest square size is allowed to have while still being removed
      */
-    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, boolean[][] shallow, boolean[][] feet, boolean[][] amendment, int maxContiguousSize, int maxInternalBlocks, boolean test) {
+    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, boolean[][] shallow, boolean[][] feet, boolean[][] amendment, int maxContiguousSize, int maxInternalBlocks) {
         // Clamp max contiguous size to [1,8] and determine the max array index from -1 it corresponds to
         maxContiguousSize = Math.clamp(maxContiguousSize, 1, 8);
         // Set up direction variable for array iteration to store edge inverse normal
@@ -598,6 +598,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     // Iterate through all internal square sizes which apply to this column and mark removal as necessary
                     boolean remove = false;
                     for (int index = Math.max(k, l); index < offsetMax; index++) {
+                        // Mark removal if this column is part of a cliff perpendicular to the chunk border with a shallow column with a cliff foot column adjoining it across that border
+                        if (internal[index] > 1 && external[index] == 2 && straddling[index][0] == 2 && straddling[index][1] == 1 && internal[index] == straddling[index][2]) {
+                            remove = true;
+                            break;
+                        }
                         // Mark removal if this column is part of a shallow patch straddling the edge of a cliff that may not be removed by other methods
                         if (internal[index] > 0 && getShallowPatchEdgePassthrough(internal, external, straddling, index, maxContiguousSize)) {
                             remove = true;
