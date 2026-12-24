@@ -543,7 +543,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
      * @param maxContiguousSize Square side size maximum area to check. Maximum value 8, minimum value 1
      */
-    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, int maxContiguousSize) {
+    private void filterChunkArray(boolean[][] columns, boolean[][][] discontinuity, boolean[][] feet, boolean[][] panes, boolean[][] amendment, int maxContiguousSize) {
         // Clamp max contiguous size to [1,8] and determine the max array index from -1 it corresponds to
         maxContiguousSize = Math.clamp(maxContiguousSize, 1, 8);
         // Set up direction variable for array iteration to store edge inverse normal
@@ -554,6 +554,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
             // Internal square and external square arrays for later comparison
             int[] internal = new int[maxContiguousSize];
             int[] external = new int[maxContiguousSize];
+            int[] passthrough = new int[maxContiguousSize];
             // Determine the actual maximum square size for this area, bounded by (chunk square + 1) blocks in all directions
             int offsetMax = Math.min(Math.min(maxContiguousSize, 17 - i), Math.min(maxContiguousSize, 17 - j));
             // Iterate the maximum size square we can check and append to the internal & external counts for each size as necessary
@@ -569,7 +570,10 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         normal = getEdgeNormal(index+1, k, l);
                         // If the edge interior normal direction exists, increment external columns count IF there is no discontinuity and an adjacent column
                         if (normal != null && !discontinuity[i+k][j+l][normal.get2DDataValue()] && columns[i+k+normal.getStepX()][j+l+normal.getStepZ()]) {
+                            // Always increment the external array no matter its status
                             external[index]++;
+                            // Increment chunk-edge passthrough so we can remove some small patches crossing chunk borders
+                            if ((i+k == 0 || i+k == 17 || j+l == 0 || j+l == 17) && getPassthrough(panes, feet, amendment, i+k, j+l, normal)) passthrough[index]++;
                         // Otherwise, if we are within the internal square, increment internal columns count
                         } else if (min > -1 && max <= index) {
                             internal[index]++;
@@ -583,12 +587,27 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 for (int k = 0; k < offsetMax; k++) for (int l = 0; l < offsetMax; l++) {
                     // Iterate through all internal square sizes which apply to this column and mark removal as necessary
                     boolean remove = false;
-                    for (int index = Math.max(k, l); index < offsetMax; index++) remove = remove || (external[index] == 0 && internal[index] > 0);
+                    for (int index = Math.max(k, l); index < offsetMax; index++)
+                        if (internal[index] > 0 && (external[index] == 0 || (external[index] == 1 && passthrough[index] == 1 && internal[index] > 0))) {
+                            remove = true;
+                            break;
+                        }
                     // Remove the column from the array if at least one removal check has passed
                     if (remove) columns[i+k][j+l] = false;
                 }
             }
         }
+    }
+
+    /**
+     * Checks whether this column can be passed through on a chunk edge continuity check
+     * @param x X offset from the origin location.
+     * @param z Z offset from the origin location.
+     * @param normal Direction offset from this location to check the 'interior column'
+     * @return boolean whether this column can be passed through if it has an adjacent column that also passes through across a chunk border
+     */
+    private boolean getPassthrough(boolean[][] panes, boolean[][] feet, boolean[][] amendment, int x, int z, Direction normal) {
+        return (panes[x][z] || feet[x][z] || amendment[x][z]) && (panes[x+normal.getStepX()][z+normal.getStepZ()] || feet[x+normal.getStepX()][z+normal.getStepZ()] || amendment[x+normal.getStepX()][z+normal.getStepZ()]);
     }
 
     /**
