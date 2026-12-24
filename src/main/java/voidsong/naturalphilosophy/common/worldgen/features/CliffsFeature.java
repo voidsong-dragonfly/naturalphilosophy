@@ -579,13 +579,13 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                             // Increment chunk-edge passthrough so we can remove some small patches crossing chunk borders
                             if (i+k == 0 || i+k == 17 || j+l == 0 || j+l == 17) {
                                 if (getEdgePassthrough(shallow, amendment, i+k, j+l, normal)) passthrough[index]++;
-                                if (shallow[i+k][j+l]) straddling[index][0]++;
+                                if (shallow[i+k][j+l] || amendment[i+k][j+l]) straddling[index][0]++;
                                 if (feet[i+k][j+l]) straddling[index][1]++;
                             }
                         // Otherwise, if we are within the internal square, increment internal columns count
                         } else if (min > -1 && max <= index) {
                             internal[index]++;
-                            if (shallow[i+k][j+l]) straddling[index][2]++;
+                            if (shallow[i+k][j+l] || amendment[i+k][j+l]) straddling[index][2]++;
                             if (feet[i+k][j+l]) straddling[index][3]++;
                         }
                     }
@@ -597,14 +597,14 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 for (int k = 0; k < offsetMax; k++) for (int l = 0; l < offsetMax; l++) {
                     // Iterate through all internal square sizes which apply to this column and mark removal as necessary
                     boolean remove = false;
-                    for (int index = Math.max(k, l); index < offsetMax; index++) {
+                    for (int index = Math.max(k, l); index < Math.min(offsetMax, internal[maxContiguousSize-1] <= maxInternalBlocks ? maxContiguousSize : maxContiguousSize - 1); index++) {
                         // Mark removal if this column is part of a cliff perpendicular to the chunk border with a shallow column with a cliff foot column adjoining it across that border
-                        if (internal[index] > 1 && external[index] == 2 && straddling[index][0] == 2 && straddling[index][1] == 1 && internal[index] == straddling[index][2]) {
+                        if (internal[index] > 1 && external[index] == 2 && straddling[index][0] == 2 && straddling[index][1] == 1 && internal[index] == straddling[index][2] && index < maxContiguousSize - 1) {
                             remove = true;
                             break;
                         }
                         // Mark removal if this column is part of a shallow patch straddling the edge of a cliff that may not be removed by other methods
-                        if (internal[index] > 0 && getShallowPatchEdgePassthrough(internal, external, straddling, index, maxContiguousSize)) {
+                        if (internal[index] > 0 && getShallowPatchEdgePassthrough(internal, external, straddling, index, maxContiguousSize-1)) {
                             remove = true;
                             break;
                         }
