@@ -719,6 +719,51 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
     }
 
     /**
+     * Filters out singular columns protruding above cliff faces that are placed inverse normal (upslope) of the cliff face
+     * @param origin {@link BlockPos} origin of the Feature in the chunk
+     * @param level {@link WorldGenLevel} this feature is placing in
+     * @param columns Placement array to filter; must be 18 by 18
+     * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
+     */
+    private void filterChunkProtrusions(BlockPos origin, WorldGenLevel level, boolean[][] columns, boolean[][][] discontinuity) {
+        // Mutable BlockPos for this function
+        MutableBlockPos mut = origin.mutable();
+        // Iterate the placement array column by column and check whether this column should be amended
+        // These occur in single columns where one column satisfies the cliff height (>= 3 block change) but the rest of its "block pane" does not
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (columns[i][j]) {
+                    // Set up search variables
+                    int centerHeight = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1));
+                    int surroundings = 0;
+                    int maxHeightDiff = Integer.MIN_VALUE;
+                    int squareSurroundings = 0;
+                    boolean equalHeightColumns = false;
+                    // Search the directly adjacent columns (plus shape) to count the number of adjacent columns & get the max height difference
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        // Surroundings does not increment for discontinuous contact across cliff overhangs even if cliff placement is present
+                        if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) {
+                            surroundings++;
+                            maxHeightDiff = Math.max(maxHeightDiff, centerHeight - getHeight(level, mut.move(offset)));
+                            mut.move(offset.getOpposite());
+                        }
+                    }
+                    // If there is a single directly adjacent column within a pane of otherwise non-cliff columns (occurs at drop height of 2, this columns will have a height of 1 above that for 3)
+                    // Determine the number of nearby columns and whether they are equal in height to the central column
+                    if (surroundings == 1 && maxHeightDiff ==  2) {
+                        for (int k = -1; k < 2; k++)
+                            for (int l = -1; l < 2; l++)
+                                if (columns[i+k][j+l] && !(k == 0 && l == 0)) {
+                                    if(centerHeight == getHeight(level, mut.setWithOffset(origin, i-1+k, 0, j-1+l))) equalHeightColumns = true;
+                                    squareSurroundings++;
+                                }
+                    }
+                    // If the above criterion are satisfied (nearby columns count was incremented, none equal in height to the central column), remove this column from the placement array
+                    if (squareSurroundings > 0 && squareSurroundings < 4 && !equalHeightColumns) columns[i][j] = false;
+                }
+    }
+
+    /**
      * Amends the top of cliff columns that are not steep enough to be in the first pass but should be via proximity
      * @param origin {@link BlockPos} origin of the Feature in the chunk
      * @param level {@link WorldGenLevel} this feature is placing in
