@@ -16,6 +16,7 @@ import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfiguration;
 import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider;
+import net.minecraft.world.level.material.Fluids;
 import voidsong.naturalphilosophy.common.blocks.interfaces.GrowingPlantBlockExtension;
 import voidsong.naturalphilosophy.common.worldgen.features.CliffsFeature.CliffsConfiguration;
 
@@ -522,6 +523,38 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      */
     private static int getHeight(LevelReader level, BlockPos pos) {
         return Math.min(level.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR_WG, pos).getY(), level.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR, pos).getY());
+    }
+
+    /**
+     * Filters out singular columns protruding above cliff faces that are placed inverse normal (upslope) of the cliff face
+     * @param origin {@link BlockPos} origin of the Feature in the chunk
+     * @param level {@link WorldGenLevel} this feature is placing in
+     * @param i X offset from the origin location
+     * @param j Z offset from the origin location
+     * @param y Y coordinate of the top block to replace
+     * @param two whether to replace a second block under this
+     */
+    private void removeOverhangColumn(BlockPos origin, WorldGenLevel level, int i, int j, int y, boolean two) {
+        // Mutable BlockPos for this function
+        MutableBlockPos mut = origin.mutable().setWithOffset(origin, i, 0, j ).setY(y+1);
+        // Variables for iteration
+        BlockState relative = level.getBlockState(mut);
+        BlockState replace = relative.getFluidState().isSourceOfType(Fluids.WATER) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
+        // Remove the overhang block and replace with the necessary air/water
+        level.setBlock(mut.setY(y), replace, 2);
+        // Replace a second overhang block with the necessary air/water if this overhang is two deep
+        if (two) level.setBlock(mut.below(), replace, 2);
+        // Remove any plant blocks above this and replace with the necessary blocks
+        if (!relative.canSurvive(level, mut.setY(y+1))) {
+            if (relative.getBlock() instanceof GrowingPlantBlockExtension extension && extension.naturalphilosophy$hasRootsBlock())
+                level.setBlock(mut, extension.naturalphilosophy$getRootsBlock().defaultBlockState(), 2);
+            else {
+                level.setBlock(mut, replace, 3);
+                relative = level.getBlockState(mut.move(Direction.UP));
+                if (!relative.canSurvive(level, mut))
+                    level.setBlock(mut, relative.hasProperty(BlockStateProperties.WATERLOGGED) && relative.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+            }
+        }
     }
 
     /**
