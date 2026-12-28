@@ -33,8 +33,8 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
         WorldGenLevel level = context.level();
         BlockPos origin = context.origin();
 
-        // Pre-process to mark one to two block thick overhangs without any other overhangs within a 3x3 area centered on them
-        // These mess up detection by being processed as overhangs to be avoided placement for & overhangs to not place by
+
+        // Pre-process to mark overhang depth for all columns up to 6 blocks deep; any deeper starts removing columns that are deep enough to look good
         byte[][] overhangDepth = new byte[18][18];
         MutableBlockPos mut = origin.mutable();
         for (int i = -1; i < 17; i++)
@@ -49,22 +49,41 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     }
                 }
             }
-        // Remove all the marked overhangs by replacing them with air blocks
+        // Remove all one to two block thick overhangs without any other overhangs within a 3x3 area centered on them, or those with only one adjacent overhang
+        // These mess up detection by being processed as overhangs to be avoided placement for & overhangs to not place by
         for (int i = 0; i < 16; i++)
             for (int j = 0; j < 16; j++)
                 if (overhangDepth[i+1][j+1] < 3 && overhangDepth[i+1][j+1] > 0) {
-                    boolean neighbors = false;
-                    for (int k = -1; k < 2 && !neighbors; k++)
-                        for (int l = -1; l < 2; l++) {
-                            if (overhangDepth[i + 1 + k][j + 1 + l] != 0 && !(k == 0 && l == 0)) {
-                                neighbors = true;
-                                break;
+                    // Variables for sub-iteration
+                    int neighbors = 0;
+                    int contiguous = 0;
+                    int overhangs = 0;
+                    boolean single = true;
+                    int centerHeight = getHeight(level, mut.setWithOffset(origin, i, 0, j));
+                    // Iterate a 3x3 area centered on this block
+                    for (int k = -1; k < 2; k++)
+                        for (int l = -1; l < 2; l++)
+                            if (!(k == 0 && l == 0)) {
+                                // Mark neighbors in the entire 3x3 area
+                                if (overhangDepth[i + 1 + k][j + 1 + l] != 0) neighbors++;
+                                // Mark wholly adjacent neighbors that are contiguous or overhangs
+                                if (overhangDepth[i+1][j+1] == 1 && centerHeight - getHeight(level, mut.setWithOffset(origin, i + k, 0, j + l)) < 2 && (k == 0 || l == 0)) {
+                                    contiguous++;
+                                    if (overhangDepth[i + 1 + k][j + 1 + l] != 0) overhangs++;
+                                    if (overhangDepth[i + 1 + k][j + 1 + l] > 2 || (overhangDepth[i + 1 + k][j + 1 + l] == 2 && overhangDepth[i + 1 - k][j + 1 - l] != 1)) single = false;
+                                }
                             }
-                        }
-                    if (!neighbors) {
-                        int centerHeight = getHeight(level, mut.setWithOffset(origin, i, 0, j));
-                        level.setBlock(mut.setWithOffset(origin, i, 0, j).setY(centerHeight - 1), Blocks.AIR.defaultBlockState(), 2);
-                        if (overhangDepth[i+1][j+1] == 2) level.setBlock(mut.below(), Blocks.AIR.defaultBlockState(), 2);
+                    // If this column has no other overhangs in its 3x3 context, remove it no matter if it is contiguous
+                    if (neighbors == 0) {
+                        removeOverhangColumn(origin, level, i, j, centerHeight - 1, overhangDepth[i+1][j+1] == 2);
+                        overhangDepth[i+1][j+1] = 0;
+                    // If this column has one one-block-thick neighbor or two one-block-thick neighbors across from each other, remove it
+                    } else if ((overhangs == 1 || (overhangs == 2 && single)) && overhangs == contiguous) {
+                        removeOverhangColumn(origin, level, i, j, centerHeight - 1, overhangDepth[i+1][j+1] == 2);
+                        overhangDepth[i+1][j+1] = 0;
+                    // If this column has no contiguous neighbors, remove it
+                    } else if (contiguous == 0 && overhangDepth[i+1][j+1] == 1) {
+                        removeOverhangColumn(origin, level, i, j, centerHeight - 1, overhangDepth[i+1][j+1] == 2);
                         overhangDepth[i+1][j+1] = 0;
                     }
                 }
