@@ -856,6 +856,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 if (depth[i][j] > 0 && !columns[i][j]) {
                     int drops = 0;
                     int cliffs = 0;
+                    boolean chunk = false;
                     Direction overhang = null;
                     Direction opposite = null;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent cliff column and drop columns
@@ -869,14 +870,16 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                             else overhang = offset;
                         }
                         // Increment the number of adjacent cliff blocks that are not discontinuous
-                        else if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) cliffs++;
+                        else if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) {
+                            cliffs++;
+                            if (Math.min(i+offset.getStepX(), j+offset.getStepZ()) == 0 || Math.max(i+offset.getStepX(), j+offset.getStepZ()) == 17) chunk = true;
+                        }
                     }
                     // Fill in columns with four adjacent cliffs or drops
                     if (drops > 0 && cliffs + drops == 4) columns[i][j] = true;
-                    // Check and fill in J-hook columns, ones where one cliff column is adjacent, and the other is offset back one block
+                    // Check and fill in J-hook columns, ones where one cliff column is adjacent
                     if (drops == 2 && cliffs == 1 && overhang != null && opposite != null) {
                         columns[i][j] = true;
-                        columns[i+overhang.getOpposite().getStepX()][j+overhang.getOpposite().getStepZ()] = true;
                     // Fill in columns with true diagonals that are missing due to being short overhangs
                     } else if (drops == 2) {
                         // Get the center height to compare to
@@ -888,6 +891,48 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         // If the above is true, this column should be marked for cliffs
                         if (diagonals) columns[i][j] = true;
                     }
+                    // Fill in columns with two parallel columns across this column and one overhang
+                    if (drops > 0 && cliffs == 2 && opposite == null && !chunk) columns[i][j] = true;
+                }
+        // Iterate the placement array column by column and check whether this column should be amended a second time (other than J-hooks), to produce a second-order approximation of iterating recursively
+        // This is necessary because a lot of these amendments can chain on top of each other, and so we want to see left-over single columns filled in for being surrounded by cliffs
+        // J-hooks are not evaluated for this run because they do not amend single "surrounded" blocks/bookended chains of blocks and instead can add on to the end of clumps of columns and extend them into 'the void'
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (depth[i][j] > 0 && !columns[i][j]) {
+                    int drops = 0;
+                    int cliffs = 0;
+                    boolean chunk = false;
+                    Direction opposite = null;
+                    // Search the directly adjacent columns (plus shape) to count the number of adjacent cliff column and drop columns
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        // Increment the number of discontinuous overhang drops and cliff columns opposite them adjacent to this block
+                        if (discontinuity[i][j][offset.get2DDataValue()]) {
+                            // Increment drops
+                            drops++;
+                            // Mark any opposing cliff columns provided they are also not discontinuous
+                            if (columns[i + offset.getOpposite().getStepX()][j + offset.getOpposite().getStepZ()] && !discontinuity[i][j][offset.getOpposite().get2DDataValue()]) opposite = offset;
+                        }
+                        // Increment the number of adjacent cliff blocks that are not discontinuous
+                        else if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) {
+                            cliffs++;
+                            if (Math.min(i+offset.getStepX(), j+offset.getStepZ()) == 0 || Math.max(i+offset.getStepX(), j+offset.getStepZ()) == 17) chunk = true;
+                        }
+                    }
+                    // Fill in columns with four adjacent cliffs or drops
+                    if (cliffs + drops == 4) columns[i][j] = true;
+                    if (drops == 2) {
+                        // Get the center height to compare to
+                        MutableBlockPos pos = origin.mutable().move(i -1, 0, j -1);
+                        int center = getHeight(level, pos);
+                        // Ensure this column has diagonal neighbors and is at the same height as them
+                        boolean diagonals = (columns[i+1][j+1] && columns[i-1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j -2)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j)) == center;
+                        diagonals = diagonals || ((columns[i-1][j+1] && columns[i+1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j -2)) == center);
+                        // If the above is true, this column should be marked for cliffs
+                        if (diagonals) columns[i][j] = true;
+                    }
+                    // Fill in columns with two parallel columns across this column and one overhang
+                    if (drops > 0 && cliffs == 2 && opposite == null && !chunk) columns[i][j] = true;
                 }
     }
 
