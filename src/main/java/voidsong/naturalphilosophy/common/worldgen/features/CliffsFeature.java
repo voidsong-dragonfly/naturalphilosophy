@@ -1002,6 +1002,97 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 }
     }
 
+    /**
+     * Amends the overhang cliff columns that are to shallow to be included in the first pass but should be via proximity
+     * @param origin {@link BlockPos} origin of the Feature in the chunk
+     * @param level {@link WorldGenLevel} this feature is placing in
+     * @param columns Placement array to filter; must be 18 by 18
+     * @param discontinuity Discontinuity array for the above placement array; must be 18 by 18 by 4
+     * @param depth Overhang depth array for the above placement array; must be 18 by 18
+     */
+    private void amendOverhangsDetailed(BlockPos origin, WorldGenLevel level, boolean[][] columns, boolean[][][] discontinuity, byte[][] depth) {
+        // Mutable BlockPos for this function
+        MutableBlockPos mut = origin.mutable();
+        // Iterate the placement array column by column and check whether this column can start a line of amended cliffs along an overhang
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (depth[i][j] > 0 && !columns[i][j]) {
+                    Direction travel = null;
+                    int xOffset, zOffset, discontinuities = 0;
+                    // Search the directly adjacent columns to determine the plane in which the search will iterate
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        xOffset = i + offset.getStepX();
+                        zOffset = j + offset.getStepZ();
+                        //Determine the travel direction from this column; we do not need to handle multiple directions because both must be bookended
+                        if (depth[xOffset][zOffset] > 0 && !columns[xOffset][zOffset] && !discontinuity[i][j][offset.get2DDataValue()])
+                            travel = offset;
+                        if (discontinuity[i][j][offset.get2DDataValue()]) discontinuities++;
+                    }
+                    // If we have a travel direction, iterate along it as necessary
+                    if (travel != null) {
+                        // Backwards travel direction, for checking back as well as returning along the iteration
+                        Direction opposite = travel.getOpposite();
+                        // Integer offsets for clockwise/counterclockwise, to reduce re-calculation/calls
+                        int cwX = travel.getClockWise().getStepX();
+                        int cwZ = travel.getClockWise().getStepZ();
+                        int ccwX = travel.getCounterClockWise().getStepX();
+                        int ccwZ = travel.getCounterClockWise().getStepZ();
+                        // Center height of this block; determines whether blocks are connected to determine the status of a valid endpoint in the case that it ends on a discontinuity that is not 3-way
+                        int center = getHeight(level, mut.setWithOffset(origin, i - 1, 0, j - 1));
+                        // Mark the 1-offset side blocks for use in determining if this is adjacent to a column that turns a corner but is still valid diagonally
+                        boolean cw = columns[i + opposite.getStepX() + cwX][j + opposite.getStepZ() + cwZ] && ((center - getHeight(level, mut.setWithOffset(origin, i - 1 + cwX, 0, j - 1 + cwZ))) < depth[i][j]);
+                        boolean ccw = columns[i + opposite.getStepX() + ccwX][j + opposite.getStepZ() + ccwZ] && ((center - getHeight(level, mut.setWithOffset(origin, i - 1 + ccwX, 0, j - 1 + ccwZ))) < depth[i][j]);
+                        // Determine if the travel direction is valid
+                        boolean travelling = (discontinuities == 3 || (columns[i + opposite.getStepX()][j + opposite.getStepZ()] && !discontinuity[i][j][opposite.get2DDataValue()]));
+                        travelling = travelling || ((cw || ccw) && discontinuity[i][j][opposite.get2DDataValue()]);
+                        // Update x and z offset coordinate & add variables for the Direction for a single allowed adjacent side
+                        xOffset = i + travel.getStepX();
+                        zOffset = j + travel.getStepZ();
+                        Direction side = null;
+                        boolean columnCW, columnCCW, triple = false, forward = false;
+                        // Mark failure to continue if it is outside the chunk
+                        travelling = travelling && (xOffset > 0 && xOffset < 18 && zOffset > 0 && zOffset < 18) && !discontinuity[i][j][travel.get2DDataValue()];
+                        // If the travel direction is valid, and we are not outside the chunk, iterate along it as long as it stays so
+                        while (travelling && depth[xOffset][zOffset] > 0 && !columns[xOffset][zOffset] && !forward) {
+                            // Mark whether we have a contiguous adjacent column on either side
+                            columnCW  = !discontinuity[xOffset][zOffset][travel.getClockWise().get2DDataValue()];
+                            columnCCW = !discontinuity[xOffset][zOffset][travel.getCounterClockWise().get2DDataValue()];
+                            // If the adjacent side direction is not updated, update it; otherwise check whether we are still valid to continue on
+                            if (side == null) side = columnCW ? travel.getClockWise() : (columnCCW ? travel.getCounterClockWise() : null);
+                            if (columnCW && side.equals(travel.getCounterClockWise()) || columnCCW && side.equals(travel.getClockWise())) travelling = false;
+                            // Mark whether this is a forward- or triplicate-discontinuous column
+                            forward = discontinuity[xOffset][zOffset][travel.get2DDataValue()];
+                            triple = forward && discontinuity[xOffset][zOffset][travel.getClockWise().get2DDataValue()] && discontinuity[xOffset][zOffset][travel.getCounterClockWise().get2DDataValue()];
+                            // Update offsets last to ensure we have continuity through the entire loop body
+                            xOffset = xOffset + travel.getStepX();
+                            zOffset = zOffset + travel.getStepZ();
+                            // If the next offset would be outside the chunk, mark failure to continue iterating
+                            travelling = travelling && (xOffset > 0 && xOffset < 18 && zOffset > 0 && zOffset < 18);
+                        }
+                        // If the travel was not stopped by an invalid end of the iteration, check for a valid end column
+                        if (travelling) {
+                            // Depth of the previous column
+                            int previous = depth[xOffset+opposite.getStepX()][zOffset+opposite.getStepZ()];
+                            // Center height of this block; determines whether blocks are connected to determine the status of a valid endpoint in the case that it ends on a discontinuity that is not 3-way
+                            center = getHeight(level, mut.setWithOffset(origin, xOffset - 1 + opposite.getStepX(), 0, zOffset - 1 + opposite.getStepZ()));
+                            // Mark the 1-offset side blocks for use in determining if this is adjacent to a column that turns a corner but is still valid diagonally
+                            cw = columns[xOffset + cwX][zOffset + cwZ] && ((center - getHeight(level, mut.setWithOffset(origin, xOffset - 1 + cwX, 0, zOffset - 1 + cwZ))) < previous);
+                            ccw = columns[xOffset + ccwX][zOffset + ccwZ] && ((center - getHeight(level, mut.setWithOffset(origin, xOffset - 1 + ccwX, 0, zOffset - 1 + ccwZ))) < previous);
+                            // Determine if this iteration has a valid end-cap and back-iteration to mark cliffs is valid
+                            travelling = triple || (columns[xOffset][zOffset] && !forward) || ((cw || ccw));
+                        }
+                        // If the end column is valid, iterate backwards and mark the cliffs
+                        while (travelling && (xOffset != i || zOffset != j)) {
+                            // Update offsets first to ensure we have continuity through the entire loop body
+                            xOffset = xOffset + opposite.getStepX();
+                            zOffset = zOffset + opposite.getStepZ();
+                            // Mark column as a cliff
+                            columns[xOffset][zOffset] = true;
+                        }
+                    }
+                }
+    }
+
     public record CliffsConfiguration(BlockStateProvider provider, BlockPredicate replaceable, BlockPredicate passthrough, boolean test) implements FeatureConfiguration {
         public static final Codec<CliffsConfiguration> CODEC = RecordCodecBuilder.create(builder -> builder.group(
             BlockStateProvider.CODEC.fieldOf("to_place").forGetter(CliffsConfiguration::provider),
