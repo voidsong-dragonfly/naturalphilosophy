@@ -891,6 +891,20 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         if (count == 1 && equalHeight && (flat || sides)) columns[i][j] = true;
                     }
                 }
+        // Iterate the placement array column by column a second time and add small amendments not caught above
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (tops[i][j] && !columns[i][j]) {
+                    // Set up search variables
+                    int surroundings = 0;
+                    // Search the directly adjacent columns (plus shape) to count the number of adjacent columns & get the max height difference
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        // Surroundings does not increment for discontinuous contact across cliff overhangs even if cliff placement is present
+                        if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) surroundings++;
+                    }
+                    // If we have three contiguous cliff columns, fill in this column; this ensures we have continuity even in situations the above cannot place it in
+                    if (surroundings == 3) columns[i][j] = true;
+                }
     }
 
     /**
