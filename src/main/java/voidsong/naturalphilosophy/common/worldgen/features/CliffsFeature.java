@@ -916,6 +916,8 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      * @param depth Overhang depth array for the above placement array; must be 18 by 18
      */
     private void amendOverhangs(BlockPos origin, WorldGenLevel level, boolean[][] columns, boolean[][][] discontinuity, byte[][] depth) {
+        // Mutable BlockPos for this function
+        MutableBlockPos mut = origin.mutable();
         // Iterate the placement array column by column and check whether this column should be amended
         for (int i = 1; i < 17; i++)
             for (int j = 1; j < 17; j++)
@@ -949,11 +951,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     // Fill in columns with true diagonals that are missing due to being short overhangs
                     } else if (drops == 2) {
                         // Get the center height to compare to
-                        MutableBlockPos pos = origin.mutable().move(i -1, 0, j -1);
-                        int center = getHeight(level, pos);
+                        mut = mut.setWithOffset(origin, i -1, 0, j -1);
+                        int center = getHeight(level, mut);
                         // Ensure this column has diagonal neighbors and is at the same height as them
-                        boolean diagonals = (columns[i+1][j+1] && columns[i-1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j -2)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j)) == center;
-                        diagonals = diagonals || ((columns[i-1][j+1] && columns[i+1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j -2)) == center);
+                        boolean diagonals = (columns[i+1][j+1] && columns[i-1][j-1]) && getHeight(level, mut.setWithOffset(origin, i -2, 0, j -2)) == center && getHeight(level, mut.setWithOffset(origin, i, 0, j)) == center;
+                        diagonals = diagonals || ((columns[i-1][j+1] && columns[i+1][j-1]) && getHeight(level, mut.setWithOffset(origin, i -2, 0, j)) == center && getHeight(level, mut.setWithOffset(origin, i, 0, j -2)) == center);
                         // If the above is true, this column should be marked for cliffs
                         if (diagonals) columns[i][j] = true;
                     }
@@ -989,11 +991,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     if (cliffs + drops == 4) columns[i][j] = true;
                     if (drops == 2) {
                         // Get the center height to compare to
-                        MutableBlockPos pos = origin.mutable().move(i -1, 0, j -1);
-                        int center = getHeight(level, pos);
+                        mut = mut.setWithOffset(origin,i -1, 0, j -1);
+                        int center = getHeight(level, mut);
                         // Ensure this column has diagonal neighbors and is at the same height as them
-                        boolean diagonals = (columns[i+1][j+1] && columns[i-1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j -2)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j)) == center;
-                        diagonals = diagonals || ((columns[i-1][j+1] && columns[i+1][j-1]) && getHeight(level, pos.setWithOffset(origin, i -2, 0, j)) == center && getHeight(level, pos.setWithOffset(origin, i, 0, j -2)) == center);
+                        boolean diagonals = (columns[i+1][j+1] && columns[i-1][j-1]) && getHeight(level, mut.setWithOffset(origin, i -2, 0, j -2)) == center && getHeight(level, mut.setWithOffset(origin, i, 0, j)) == center;
+                        diagonals = diagonals || ((columns[i-1][j+1] && columns[i+1][j-1]) && getHeight(level, mut.setWithOffset(origin, i -2, 0, j)) == center && getHeight(level, mut.setWithOffset(origin, i, 0, j -2)) == center);
                         // If the above is true, this column should be marked for cliffs
                         if (diagonals) columns[i][j] = true;
                     }
