@@ -1,8 +1,10 @@
 package voidsong.naturalphilosophy.common;
 
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import voidsong.naturalphilosophy.NaturalPhilosophy;
 
@@ -22,6 +24,16 @@ public class NPTags {
 
         private static TagKey<Block> tag(@Nonnull String name) {
             return BlockTags.create(ResourceLocation.fromNamespaceAndPath(NaturalPhilosophy.MODID, name));
+        }
+    }
+
+    public static class Biomes {
+        public static final TagKey<Biome> BASALT_CLIFFS = tag("cliffs/basalt");
+        public static final TagKey<Biome> SANDSTONE_CLIFFS = tag("cliffs/sandstone");
+        public static final TagKey<Biome> STONE_CLIFFS = tag("cliffs/stone");
+
+        private static TagKey<Biome> tag(@Nonnull String name) {
+            return TagKey.create(Registries.BIOME, ResourceLocation.fromNamespaceAndPath(NaturalPhilosophy.MODID, name));
         }
     }
 }

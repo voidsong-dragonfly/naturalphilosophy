@@ -5,8 +5,11 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -17,6 +20,7 @@ import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfiguration;
 import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider;
 import net.minecraft.world.level.material.Fluids;
+import voidsong.naturalphilosophy.common.NPTags;
 import voidsong.naturalphilosophy.common.blocks.interfaces.GrowingPlantBlockExtension;
 import voidsong.naturalphilosophy.common.worldgen.features.CliffsFeature.CliffsConfiguration;
 
@@ -531,11 +535,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     boolean place;
                     // We only iterate up to a max of 16 blocks down as blocks that need amendment should not place below that
                     while ((place = config.replaceable.test(level, mut.move(Direction.DOWN))) || config.passthrough.test(level, mut) && (surface - mut.getY() < 16)) {
-                        if (place) level.setBlock(mut, config.provider.getState(context.random(), mut), 2);
+                        if (place) setCliffBlock(level, context.random(), mut, config.provider, config.provider, config.provider);
                     }
                     if (level.getBlockState(mut).canBeReplaced() && ((config.replaceable.test(level, mut.below())) || config.passthrough.test(level, mut.below()))) {
                         while ((place = config.replaceable.test(level, mut.move(Direction.DOWN))) || config.passthrough.test(level, mut) && (surface - mut.getY() < 16)) {
-                            if (place) level.setBlock(mut, config.provider.getState(context.random(), mut), 2);
+                            if (place) setCliffBlock(level, context.random(), mut, config.provider, config.provider, config.provider);
                         }
                     }
                     // Remove any grass or other plants that can't survive above the cliff; amend kelp
@@ -564,6 +568,24 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      */
     private static int getHeight(LevelReader level, BlockPos pos) {
         return Math.min(level.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR_WG, pos).getY(), level.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR, pos).getY());
+    }
+
+    /**
+     * Places the cliffs for this location; this function is to be kept until Rules-Based State Providers can collapse the states down to one provider call and not this mess
+     * @param level {@link WorldGenLevel} this feature is placing in
+     * @param random {@link RandomSource} for the block state providers
+     * @param pos {@link BlockPos} position to place, incl. Y coordinate
+     * @param stone {@link BlockStateProvider} state provider for stony biomes; intended to be stone but could be other blocks
+     * @param sandstone {@link BlockStateProvider} state provider for sandy biomes; intended to be sandstone but could be other blocks
+     * @param basalt {@link BlockStateProvider} state provider for basaltic biomes; intended to be raw basalt but could be other blocks
+     */
+    private static void setCliffBlock(WorldGenLevel level, RandomSource random, BlockPos pos, BlockStateProvider stone, BlockStateProvider sandstone, BlockStateProvider basalt) {
+        // Get the biome once to reduce biome manager call time
+        Holder<Biome> biome = level.getBiome(pos);
+        // Check what biome this is and place cliff block accordingly
+        if (biome.is(NPTags.Biomes.STONE_CLIFFS)) level.setBlock(pos, stone.getState(random, pos), 2);
+        else if (biome.is(NPTags.Biomes.SANDSTONE_CLIFFS)) level.setBlock(pos, sandstone.getState(random, pos), 2);
+        else if (biome.is(NPTags.Biomes.BASALT_CLIFFS)) level.setBlock(pos, basalt.getState(random, pos), 2);
     }
 
     /**
