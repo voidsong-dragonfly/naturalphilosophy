@@ -499,34 +499,56 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                 }
 
 
-        // Actually place the subset of the placement arrays that fits within the chunk
-        for (int i = 0; i < 16; i++) {
-            for (int j = 0; j < 16; j++) {
+        // Pre-process the placement array to step down cleanly Manhattan distance from the cliff columns
+        int[][] height = new int[24][24];
+        int column, manhattan;
+        // Initialize all cliff column values at their height and fill the rest with Integer.MIN_VALUE; we operate off of heightmap height which is 1 above the terrain; this is handled in the following placement
+        for (int i = -4; i < 20; i++)
+            for (int j = -4; j < 20; j++) {
+                if (i >= 0 && i <= 15 && j >= 0 && j <= 15 && cliffPlacement[i+1][j+1]) height[i + 4][j + 4] = getHeight(level, mut.setWithOffset(origin, i, 0, j));
+                else height[i + 4][j + 4] = Integer.MIN_VALUE;
+            }
+        // Iterate outwards from filled in cliff columns to provide heights to other columns
+        for (int i = 0; i < 16; i++)
+            for (int j = 0; j < 16; j++)
                 if (cliffPlacement[i+1][j+1]) {
-                    int centerHeight = getHeight(level, mut.setWithOffset(origin, i, 0, j));
+                    // Iterate the entire value out to 4 blocks in all directions, chosen to provide the best chance of blending
+                    for (int k = -4; k <= 4; k++) for (int l = -4; l <= 4; l++) {
+                        // Calculate manhattan distance for this column
+                        manhattan = Math.abs(k) + Math.abs(l);
+                        // If the manhattan distance is valid, calculate the height as the maximum of the existing height, one below the surface, and of the minimum of the surface/center height minus the manhattan distance
+                        if (manhattan != 0 && manhattan < 5) height[i+k+4][j+l+4] = Math.max(Math.min(getHeight(level, mut.setWithOffset(origin, i+k, 0, j+l)), height[i+4][j+4]) - manhattan, height[i+k+4][j+l+4]);
+                    }
+                }
+        // Place the amended placement array; this spills outside of the chunk by necessity to fill in the gentle slopes on the back ends of cliffs
+        for (int i = -4; i < 20; i++) {
+            for (int j = -4; j < 20; j++) {
+                // We filter based on what columns have been
+                if ((column = height[i+4][j+4]) > Integer.MIN_VALUE) {
+                    int surface = getHeight(level, mut.setWithOffset(origin, i, 0, j));
                     // Place the cliff block if we don't need to passthrough it. Default passthrough is for all ores, stones, terracotta, etc.
-                    mut.setWithOffset(origin, i, 0, j ).setY(centerHeight);
+                    mut.setWithOffset(origin, i, 0, j).setY(column);
                     boolean place;
                     // We only iterate up to a max of 16 blocks down as blocks that need amendment should not place below that
-                    while ((place = config.replaceable.test(level, mut.move(Direction.DOWN))) || config.passthrough.test(level, mut) && (centerHeight - mut.getY() < 16)) {
+                    while ((place = config.replaceable.test(level, mut.move(Direction.DOWN))) || config.passthrough.test(level, mut) && (surface - mut.getY() < 16)) {
                         if (place) level.setBlock(mut, config.provider.getState(context.random(), mut), 2);
                     }
                     if (level.getBlockState(mut).canBeReplaced() && ((config.replaceable.test(level, mut.below())) || config.passthrough.test(level, mut.below()))) {
-                        while ((place = config.replaceable.test(level, mut.move(Direction.DOWN))) || config.passthrough.test(level, mut) && (centerHeight - mut.getY() < 16)) {
+                        while ((place = config.replaceable.test(level, mut.move(Direction.DOWN))) || config.passthrough.test(level, mut) && (surface - mut.getY() < 16)) {
                             if (place) level.setBlock(mut, config.provider.getState(context.random(), mut), 2);
                         }
                     }
                     // Remove any grass or other plants that can't survive above the cliff; amend kelp
-                    mut.setWithOffset(origin, i, 0, j ).setY(centerHeight);
-                    BlockState relative = level.getBlockState(mut);
-                    if (!relative.canSurvive(level, mut)) {
-                        if (relative.getBlock() instanceof GrowingPlantBlockExtension extension && extension.naturalphilosophy$hasRootsBlock())
-                            level.setBlock(mut, extension.naturalphilosophy$getRootsBlock().defaultBlockState(), 3);
-                        else {
-                            level.setBlock(mut, relative.hasProperty(BlockStateProperties.WATERLOGGED) && relative.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
-                            relative = level.getBlockState(mut.move(Direction.UP));
-                            if (!relative.canSurvive(level, mut))
-                                level.setBlock(mut, relative.hasProperty(BlockStateProperties.WATERLOGGED) && relative.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
+                    if (column == surface) {
+                        BlockState relative = level.getBlockState(mut.setWithOffset(origin, i, 0, j ).setY(column));
+                        if (!relative.canSurvive(level, mut)) {
+                            if (relative.getBlock() instanceof GrowingPlantBlockExtension extension && extension.naturalphilosophy$hasRootsBlock())
+                                level.setBlock(mut, extension.naturalphilosophy$getRootsBlock().defaultBlockState(), 3);
+                            else {
+                                level.setBlock(mut, getNonsolidReplacement(relative), 3);
+                                relative = level.getBlockState(mut.move(Direction.UP));
+                                if (!relative.canSurvive(level, mut)) level.setBlock(mut, getNonsolidReplacement(relative), 3);
+                            }
                         }
                     }
                 }
@@ -542,6 +564,13 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
      */
     private static int getHeight(LevelReader level, BlockPos pos) {
         return Math.min(level.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR_WG, pos).getY(), level.getHeightmapPos(Heightmap.Types.OCEAN_FLOOR, pos).getY());
+    }
+
+    /**
+     * Gets the replacement state for this state, checking if it was waterlogged and returning water if so, air if not
+     */
+    private static BlockState getNonsolidReplacement(BlockState state) {
+        return state.hasProperty(BlockStateProperties.WATERLOGGED) && state.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
     }
 
     /**
@@ -570,8 +599,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
             else {
                 level.setBlock(mut, replace, 3);
                 relative = level.getBlockState(mut.move(Direction.UP));
-                if (!relative.canSurvive(level, mut))
-                    level.setBlock(mut, relative.hasProperty(BlockStateProperties.WATERLOGGED) && relative.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+                if (!relative.canSurvive(level, mut)) level.setBlock(mut, getNonsolidReplacement(relative), 2);
             }
         }
     }
