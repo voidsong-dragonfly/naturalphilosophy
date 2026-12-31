@@ -1068,6 +1068,29 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         columns[i][j] = columns[i+overhang.getStepX()+discontinuous.getStepX()][j+overhang.getStepZ()+discontinuous.getStepZ()] && height;
                     }
                 }
+        // Iterate the placement array column by column a single final time to amend almost-connected overhang blobs where the connecting column is a 3-deep overhang
+        for (int i = 1; i < 17; i++)
+            for (int j = 1; j < 17; j++)
+                if (depth[i][j] == 3 || depth[i][j] == 4) {
+                    int xOffset, zOffset, height = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1));
+                    Direction none = null;
+                    Direction continuous = null;
+                    boolean shallow = false;
+                    // Search the directly adjacent columns (plus shape) to count the number of adjacent non- or deep- overhang columns, and non-cliff & non-discontinuous columns
+                    for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        // X and Z offset; stored for later use
+                        xOffset = offset.getStepX();
+                        zOffset = offset.getStepZ();
+                        // Mark the direction of this column if it is not discontinuous, not a cliff, and higher than the center column
+                        if (!discontinuity[i][j][offset.get2DDataValue()] && !columns[i+xOffset][j+zOffset] && getHeight(level, mut.setWithOffset(origin, i-1+xOffset, 0, j-1+zOffset)) > height) none = offset;
+                        // Mark the direction of this column if it is not discontinuous, is a cliff, is not marked as an overhang (deep or none), and the opposite side is discontinuous
+                        else if (columns[i+xOffset][j+zOffset] && !discontinuity[i][j][offset.get2DDataValue()] && discontinuity[i][j][offset.getOpposite().get2DDataValue()] && depth[i+xOffset][j+zOffset] == 0) continuous = offset;
+                        // Mark if we have any contiguous short overhangs; they block this from placing
+                        if (depth[i+xOffset][j+zOffset] < 3 && depth[i+xOffset][j+zOffset] > 0) shallow = true;
+                    }
+                    // Mark the column behind the center column if both of the above are true
+                    if (none != null && continuous != null && !shallow && (i+none.getStepX() > 0 && i+none.getStepX() < 17 && j+none.getStepZ() > 0 && j+none.getStepZ() < 17)) columns[i+none.getStepX()][j+none.getStepZ()] = true;
+                }
     }
 
     /**
