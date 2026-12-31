@@ -977,6 +977,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     boolean chunk = false;
                     Direction overhang = null;
                     Direction opposite = null;
+                    Direction discontinuous = null;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent cliff column and drop columns
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
                         // Increment the number of discontinuous overhang drops and cliff columns opposite them adjacent to this block
@@ -990,6 +991,7 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         // Increment the number of adjacent cliff blocks that are not discontinuous
                         else if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) {
                             cliffs++;
+                            discontinuous = offset.getOpposite();
                             if (Math.min(i+offset.getStepX(), j+offset.getStepZ()) == 0 || Math.max(i+offset.getStepX(), j+offset.getStepZ()) == 17) chunk = true;
                         }
                     }
@@ -1011,6 +1013,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     }
                     // Fill in columns with two parallel columns across this column and one overhang
                     if (drops > 0 && cliffs == 2 && opposite == null && !chunk) columns[i][j] = true;
+                    // Fill in columns with one parallel column and one overhang, and one offset column at or above one block below this column
+                    if (drops == 1 && cliffs == 1 && discontinuous != null && overhang != null) {
+                        boolean height = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1)) -1 <= getHeight(level, mut.move(overhang).move(discontinuous));
+                        columns[i][j] = columns[i+overhang.getStepX()+discontinuous.getStepX()][j+overhang.getStepZ()+discontinuous.getStepZ()] && height;
+                    }
                 }
         // Iterate the placement array column by column and check whether this column should be amended a second time (other than J-hooks), to produce a second-order approximation of iterating recursively
         // This is necessary because a lot of these amendments can chain on top of each other, and so we want to see left-over single columns filled in for being surrounded by cliffs
@@ -1021,7 +1028,9 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     int drops = 0;
                     int cliffs = 0;
                     boolean chunk = false;
+                    Direction overhang = null;
                     Direction opposite = null;
+                    Direction discontinuous = null;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent cliff column and drop columns
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
                         // Increment the number of discontinuous overhang drops and cliff columns opposite them adjacent to this block
@@ -1030,10 +1039,12 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                             drops++;
                             // Mark any opposing cliff columns provided they are also not discontinuous
                             if (columns[i + offset.getOpposite().getStepX()][j + offset.getOpposite().getStepZ()] && !discontinuity[i][j][offset.getOpposite().get2DDataValue()]) opposite = offset;
+                            else overhang = offset;
                         }
                         // Increment the number of adjacent cliff blocks that are not discontinuous
                         else if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) {
                             cliffs++;
+                            discontinuous = offset.getOpposite();
                             if (Math.min(i+offset.getStepX(), j+offset.getStepZ()) == 0 || Math.max(i+offset.getStepX(), j+offset.getStepZ()) == 17) chunk = true;
                         }
                     }
@@ -1051,6 +1062,11 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     }
                     // Fill in columns with two parallel columns across this column and one overhang
                     if (drops > 0 && cliffs == 2 && opposite == null && !chunk) columns[i][j] = true;
+                    // Fill in columns with one parallel column and one overhang, and one offset column at or above one block below this column
+                    if (drops == 1 && cliffs == 1 && discontinuous != null && overhang != null) {
+                        boolean height = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1)) -1 <= getHeight(level, mut.move(overhang).move(discontinuous));
+                        columns[i][j] = columns[i+overhang.getStepX()+discontinuous.getStepX()][j+overhang.getStepZ()+discontinuous.getStepZ()] && height;
+                    }
                 }
     }
 
