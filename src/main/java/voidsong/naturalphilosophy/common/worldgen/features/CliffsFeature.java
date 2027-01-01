@@ -884,14 +884,15 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                     // Set up search variables
                     int offsetHeight, surroundings = 0;
                     int height = getHeight(level, mut.setWithOffset(origin, i-1, 0, j-1));
-                    Direction cw, ccw, move = null;
+                    Direction cw, ccw, move = null, potential = null;
                     boolean flat = false;
                     // Search the directly adjacent columns (plus shape) to count the number of adjacent columns & get the max height difference
                     for (Direction offset : Direction.Plane.HORIZONTAL) {
+                        // Height of the offset column to test whether we can continue
+                        offsetHeight = getHeight(level, mut.setWithOffset(origin, i-1+offset.getStepX(), 0, j-1+offset.getStepZ()));
                         // Surroundings does not increment for discontinuous contact across cliff overhangs even if cliff placement is present
                         if (columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()]) {
                             surroundings++;
-                            offsetHeight = getHeight(level, mut.setWithOffset(origin, i-1+offset.getStepX(), 0, j-1+offset.getStepZ()));
                             if (offsetHeight == height) flat = true;
                             // Mark the movement direction if the adjoining column has a smaller than two block drop
                             if (height -2 < offsetHeight) move = offset.getOpposite();
@@ -906,9 +907,16 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                                     move = offset.getOpposite();
                             }
                         }
+                        // Mark a secondary potential direction with lower priority; we do not want to overwrite so it has a second variable
+                        if (!columns[i + offset.getStepX()][j + offset.getStepZ()] && !discontinuity[i][j][offset.get2DDataValue()] && !tops[i + offset.getStepX()][j + offset.getStepZ()]) {
+                            // Mark only if it's not outside the chunk & has the same height; this should ensure we can amend cliffs with one gap that is not a cliff column
+                            if (offsetHeight == height && arrayGetOrDefault(columns, i, j, offset, offset, false)) potential = offset.getOpposite();
+                        }
                     }
+                    // Copy potential over to main if there is no main movement direction
+                    if (move == null && potential != null) move = potential;
                     // If the origin column has two or more adjacent columns and the direction of travel has been specified, we check to place the amendment pane
-                    if (surroundings >= 2 && move != null) {
+                    if ((surroundings >= 2 || potential != null) && move != null) {
                         // Set up search variables
                         int count = 1;
                         int xOffset = i + move.getStepX();
@@ -939,6 +947,8 @@ public class CliffsFeature extends Feature<CliffsConfiguration> {
                         if (count > 1) columns[i][j] = true;
                         // Fill in the original column if the next column would be placeable IF it had a two block drop; this catches several kinds of single-column two-block drops that should be filled in, including J-hooks
                         if (count == 1 && equalHeight && (flat || sides)) columns[i][j] = true;
+                        // Fill in the connecting column if this column was placed with a one block gap from its nearest column
+                        if (count > 1 && potential != null) columns[i+move.getOpposite().getStepX()][j+move.getOpposite().getStepZ()] = true;
                     }
                 }
         // Iterate the placement array column by column a second time and add small amendments not caught above
